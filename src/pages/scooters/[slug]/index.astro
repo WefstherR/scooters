@@ -1,0 +1,110 @@
+---
+// FICHA DEL PRODUCTO · General / Especificaciones / Entrega + enlace a la ficha técnica PDF.
+// Se genera una página por cada producto de src/data/veltri.js (/scooters/<slug>/).
+import Base from '../../../layouts/Base.astro';
+import SubnavProducto from '../../../components/SubnavProducto.astro';
+import Galeria from '../../../components/Galeria.astro';
+import Acciones from '../../../components/Acciones.astro';
+import { productos, tienda, clp, textoDisponibilidad } from '../../../data/veltri.js';
+
+export function getStaticPaths() {
+  return productos.map((producto) => ({ params: { slug: producto.slug }, props: { producto } }));
+}
+
+const { producto: p } = Astro.props;
+const { retiro, despacho } = tienda.entrega;
+const pdfUrl = `/scooters/${p.slug}/ficha-tecnica/`;
+const hayPendientes = p.especificaciones.some((g) => g.items.some((i) => i.valor === null));
+const estado = p.stock === null ? '' : p.stock === 0 ? 'no' : 'ok';
+const valor = (v) => v ?? 'Por confirmar';
+const IconoExterno = '<svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2.2" d="M14 4h6v6M20 4l-9 9M18 14v6H4V6h6"/></svg>';
+---
+<Base titulo={`${p.nombre} · VELTRI`} producto={p}>
+  <SubnavProducto slot="subnav" producto={p} pagina="ficha" />
+
+  <!-- GENERAL -->
+  <section id="general" class="wrap section" aria-labelledby="titulo-producto">
+    <div class="general">
+      <Galeria fotos={p.fotos} />
+      <div class="product-info">
+        <span class={`badge ${estado}`}>Disponibilidad: {textoDisponibilidad(p.stock)}</span>
+        <h1 id="titulo-producto">{p.nombre}</h1>
+        <p class="price">
+          <strong>{clp(p.precio)}</strong>
+          <span class="quiet">CLP{p.precioEsReferencia && ' · precio de referencia'}</span>
+        </p>
+        {p.descripcion && <p>{p.descripcion}</p>}
+        <Acciones producto={p} />
+        <a class="link-arrow" href={pdfUrl} target="_blank">
+          Ver ficha técnica completa (PDF) <Fragment set:html={IconoExterno} />
+          <span class="visually-hidden">(se abre en una pestaña nueva)</span>
+        </a>
+        <dl class="summary">
+          <div><dt>Modelo</dt><dd>{p.nombre}</dd></div>
+          <div><dt>Disponibilidad</dt><dd>{textoDisponibilidad(p.stock)}</dd></div>
+          <div><dt>Entrega</dt><dd>{retiro.titulo} o despacho según comuna</dd></div>
+          <div><dt>Garantía</dt><dd class={tienda.garantia ? '' : 'pending'}>{valor(tienda.garantia)}</dd></div>
+        </dl>
+        <p class="quiet"><a href="#especificaciones">Especificaciones</a> · <a href="#entrega">Entrega y garantía</a></p>
+      </div>
+    </div>
+  </section>
+
+  <!-- ESPECIFICACIONES -->
+  <section id="especificaciones" class="wrap section" aria-labelledby="titulo-specs">
+    <div class="section-head">
+      <h2 id="titulo-specs">Especificaciones</h2>
+      <a class="link-arrow" href={pdfUrl} target="_blank">Ficha técnica PDF <Fragment set:html={IconoExterno} /><span class="visually-hidden">(se abre en una pestaña nueva)</span></a>
+    </div>
+    {hayPendientes && <p class="notice spaced">Solo publicamos datos comprobados. Los marcados «Por confirmar» se completan con la ficha del fabricante.</p>}
+    <div class="spec-groups">
+      {p.especificaciones.map((grupo) => (
+        <div class="spec-group">
+          <h3>{grupo.grupo}</h3>
+          <dl>
+            {grupo.items.map((item) => (
+              <div><dt>{item.etiqueta}</dt><dd class={item.valor ? '' : 'pending'}>{valor(item.valor)}</dd></div>
+            ))}
+          </dl>
+        </div>
+      ))}
+      <div class="spec-group">
+        <h3>Contenido de la caja</h3>
+        {p.contenidoCaja
+          ? <ul class="box-list">{p.contenidoCaja.map((x) => <li>{x}</li>)}</ul>
+          : <p class="pending box-list">Por confirmar</p>}
+      </div>
+    </div>
+    <div class="pdf-cta">
+      <div>
+        <h3>Ficha técnica completa</h3>
+        <p>Todas las medidas y datos del fabricante en PDF.</p>
+      </div>
+      <a class="button secondary" href={pdfUrl} target="_blank">Abrir ficha PDF <Fragment set:html={IconoExterno} /><span class="visually-hidden">(se abre en una pestaña nueva)</span></a>
+    </div>
+  </section>
+
+  <!-- ENTREGA Y GARANTÍA -->
+  <section id="entrega" class="wrap section" aria-labelledby="titulo-entrega">
+    <div class="section-head"><h2 id="titulo-entrega">Entrega y garantía</h2></div>
+    <div class="cards tres">
+      <div class="card">
+        <h3>{retiro.titulo}</h3>
+        <p class="quiet">{retiro.detalle}</p>
+      </div>
+      <div class="card">
+        <h3>{despacho.titulo}</h3>
+        <p class="quiet">{despacho.detalle}</p>
+        <dl class="summary">
+          <div><dt>Cobertura</dt><dd class={despacho.cobertura ? '' : 'pending'}>{valor(despacho.cobertura)}</dd></div>
+          <div><dt>Costo</dt><dd class={despacho.costo === null ? 'pending' : ''}>{despacho.costo === null ? 'Según comuna, por confirmar' : clp(despacho.costo)}</dd></div>
+          <div><dt>Plazo</dt><dd class={despacho.plazo ? '' : 'pending'}>{valor(despacho.plazo)}</dd></div>
+        </dl>
+      </div>
+      <div class="card">
+        <h3>Garantía</h3>
+        <p class={tienda.garantia ? 'quiet' : 'pending'}>{valor(tienda.garantia)}</p>
+      </div>
+    </div>
+  </section>
+</Base>

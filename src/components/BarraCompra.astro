@@ -1,0 +1,14 @@
+---
+// Barra fija inferior en móvil: precio + Comprar + WhatsApp, siempre a mano.
+import Acciones from './Acciones.astro';
+import { clp } from '../data/veltri.js';
+
+const { producto, ocultarAlInicio = false } = Astro.props;
+---
+<aside class="buybar" aria-label="Comprar el producto" data-buybar data-oculta-al-inicio={ocultarAlInicio ? "" : undefined} data-oculta={ocultarAlInicio ? "" : undefined}>
+  <p class="buybar-price">
+    <strong>{clp(producto.precio)}</strong>
+    <span>{producto.nombreCorto}</span>
+  </p>
+  <Acciones producto={producto} clase="actions" corto />
+</aside>

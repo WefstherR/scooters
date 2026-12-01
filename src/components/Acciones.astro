@@ -1,0 +1,25 @@
+---
+// Botones "Comprar" y "WhatsApp". Se usan en portada, ficha, barra y PDF.
+import { tienda, enlaceWhatsapp } from '../data/veltri.js';
+
+const { producto, clase = 'actions', corto = false } = Astro.props;
+const wa = enlaceWhatsapp(producto.mensajeWhatsapp);
+const agotado = producto.stock === 0;
+---
+<div class={clase}>
+  <button class="button" type="button" data-open="compra" disabled={agotado}>
+    {agotado ? 'Agotado' : 'Comprar'}
+  </button>
+  {wa ? (
+    <a class="button secondary" href={wa} target="_blank" rel="noopener">
+      <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 2a10 10 0 0 0-8.6 15.1L2 22l5-1.3A10 10 0 1 0 12 2Zm0 18.2a8.2 8.2 0 0 1-4.2-1.2l-.3-.2-3 .8.8-2.9-.2-.3A8.2 8.2 0 1 1 12 20.2Z"/></svg>
+      {corto ? <><span class="wa-label-short">WhatsApp</span><span class="wa-label-long">Consultar por WhatsApp</span></> : 'Consultar por WhatsApp'}
+      <span class="visually-hidden">(se abre en una pestaña nueva)</span>
+    </a>
+  ) : (
+    <button class="button secondary" type="button" data-open="consulta">
+      <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 2a10 10 0 0 0-8.6 15.1L2 22l5-1.3A10 10 0 1 0 12 2Zm0 18.2a8.2 8.2 0 0 1-4.2-1.2l-.3-.2-3 .8.8-2.9-.2-.3A8.2 8.2 0 1 1 12 20.2Z"/></svg>
+      {corto ? <><span class="wa-label-short">WhatsApp</span><span class="wa-label-long">Consultar por WhatsApp</span></> : 'Consultar por WhatsApp'}
+    </button>
+  )}
+</div>

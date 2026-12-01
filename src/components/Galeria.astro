@@ -1,0 +1,22 @@
+---
+// Galería: foto principal + miniaturas. Las fotos vienen de src/data/veltri.js
+const { fotos } = Astro.props;
+const [principal] = fotos;
+---
+<div class="gallery" data-gallery>
+  <figure class="gallery-main">
+    <img src={principal.src} alt={principal.alt} width={principal.ancho} height={principal.alto} data-gallery-main fetchpriority="high" />
+  </figure>
+  {fotos.length > 1 && (
+    <ul class="gallery-thumbs" aria-label="Más fotos">
+      {fotos.map((foto, i) => (
+        <li>
+          <button type="button" aria-pressed={i === 0 ? 'true' : 'false'} data-src={foto.src} data-alt={foto.alt} data-ancho={foto.ancho} data-alto={foto.alto}>
+            <img src={foto.src} alt="" width="64" height="64" loading="lazy" />
+            <span class="visually-hidden">Ver foto {i + 1}: {foto.alt}</span>
+          </button>
+        </li>
+      ))}
+    </ul>
+  )}
+</div>

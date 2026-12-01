@@ -1,0 +1,19 @@
+---
+// Aviso que aparece mientras no hay número de WhatsApp configurado.
+// Cuando completes `whatsapp` en src/data/veltri.js, el botón enlaza directo y este aviso deja de usarse.
+const { producto } = Astro.props;
+---
+<dialog id="consulta" aria-labelledby="consulta-titulo">
+  <form method="dialog" class="dialog-body">
+    <div class="dialog-top">
+      <div>
+        <p class="demo-tag">Modo demostración</p>
+        <h2 id="consulta-titulo">Consulta por WhatsApp</h2>
+      </div>
+      <button class="dialog-close" value="cerrar" aria-label="Cerrar">×</button>
+    </div>
+    <p>Número comercial pendiente de configurar. Al agregarlo, este botón abrirá WhatsApp directo con el mensaje:</p>
+    <p class="notice">«{producto.mensajeWhatsapp}»</p>
+    <div class="dialog-actions"><button class="button secondary" value="cerrar">Cerrar</button></div>
+  </form>
+</dialog>

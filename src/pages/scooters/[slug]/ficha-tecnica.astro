@@ -1,0 +1,34 @@
+---
+// FICHA TÉCNICA (PDF incrustado) · se abre en pestaña nueva desde la ficha.
+// Para cambiar el PDF: reemplaza el archivo en /public/fichas/ (ver `fichaPdf` en src/data/veltri.js).
+import Base from '../../../layouts/Base.astro';
+import SubnavProducto from '../../../components/SubnavProducto.astro';
+import { productos } from '../../../data/veltri.js';
+
+export function getStaticPaths() {
+  return productos.map((producto) => ({ params: { slug: producto.slug }, props: { producto } }));
+}
+
+const { producto: p } = Astro.props;
+const nombreArchivo = p.fichaPdf.split('/').pop();
+---
+<Base titulo={`Ficha técnica · ${p.nombre} · VELTRI`} producto={p}>
+  <SubnavProducto slot="subnav" producto={p} pagina="pdf" />
+  <div class="wrap pdf-page">
+    <div class="section-head flush">
+      <div>
+        <p class="eyebrow">Ficha técnica</p>
+        <h1 class="h1-sm">{p.nombre}</h1>
+      </div>
+      <div class="actions">
+        <a class="button secondary" href={p.fichaPdf} target="_blank" rel="noopener">Abrir PDF<span class="visually-hidden"> en una pestaña nueva</span></a>
+        <a class="button secondary" href={p.fichaPdf} download={nombreArchivo}>Descargar</a>
+      </div>
+    </div>
+    {p.fichaPdfEsBorrador && (
+      <p class="notice">Borrador: este PDF es una plantilla. Reemplázalo por la ficha del fabricante antes de publicar.</p>
+    )}
+    <p class="quiet pdf-mobile-note">En algunos teléfonos el PDF no se ve dentro de la página. Usa «Abrir PDF» para verlo completo.</p>
+    <iframe class="pdf-viewer" src={`${p.fichaPdf}#view=FitH`} title={`Ficha técnica de ${p.nombre} (PDF)`} loading="lazy"></iframe>
+  </div>
+</Base>

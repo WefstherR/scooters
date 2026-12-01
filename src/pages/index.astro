@@ -1,0 +1,50 @@
+---
+// PORTADA · foto, nombre, precio y dos acciones. Los datos vienen de src/data/veltri.js
+import Base from '../layouts/Base.astro';
+import Acciones from '../components/Acciones.astro';
+import { tienda, productoDestacado as p, clp, textoDisponibilidad } from '../data/veltri.js';
+
+const ficha = `/scooters/${p.slug}/`;
+const { retiro, despacho } = tienda.entrega;
+const mosaico = p.fotos.filter((f) => /plegado|manillar-pantalla\.|rueda-trasera/.test(f.src));
+---
+<Base titulo={`VELTRI · ${p.nombre}`} producto={p} ocultarBarraAlInicio>
+  <section class="wrap hero" aria-labelledby="producto">
+    <figure class="hero-photo">
+      <img src={p.fotos[0].src} alt={p.fotos[0].alt} width={p.fotos[0].ancho} height={p.fotos[0].alto} fetchpriority="high" />
+    </figure>
+    <div class="hero-copy">
+      <p class="eyebrow">Scooter eléctrico</p>
+      <h1 id="producto">{p.nombre}</h1>
+      <p class="price">
+        <strong>{clp(p.precio)}</strong>
+        <span class="quiet">CLP{p.precioEsReferencia && ' · precio de referencia'}</span>
+      </p>
+      <div data-hero-actions><Acciones producto={p} /></div>
+      <a class="link-arrow" href={ficha}>Ver ficha completa <span aria-hidden="true">→</span></a>
+      <p class="quiet">Disponibilidad: {textoDisponibilidad(p.stock).toLowerCase()} · {retiro.titulo} o despacho según comuna.</p>
+    </div>
+  </section>
+
+  <section class="wrap" aria-label="Más fotos del scooter">
+    <ul class="tiles" role="list">
+      {mosaico.map((f) => (
+        <li><a href={`${ficha}#general`}><img src={f.src} alt={f.alt} width={f.ancho} height={f.alto} loading="lazy" /></a></li>
+      ))}
+    </ul>
+  </section>
+
+  <section class="wrap band" aria-labelledby="entrega-portada">
+    <h2 id="entrega-portada">Retiro o despacho</h2>
+    <div class="cards">
+      <div class="card">
+        <h3>{retiro.titulo}</h3>
+        <p class="quiet">{retiro.detalle}</p>
+      </div>
+      <div class="card">
+        <h3>{despacho.titulo}</h3>
+        <p class="quiet">{despacho.detalle}</p>
+      </div>
+    </div>
+  </section>
+</Base>

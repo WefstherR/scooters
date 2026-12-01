@@ -1,0 +1,128 @@
+---
+// Estructura común: cabecera, pie, diálogos de compra/consulta y barra móvil.
+import '../styles/global.css';
+import BarraCompra from '../components/BarraCompra.astro';
+import DialogoCompra from '../components/DialogoCompra.astro';
+import DialogoConsulta from '../components/DialogoConsulta.astro';
+import { tienda, productoDestacado, enlaceWhatsapp } from '../data/veltri.js';
+
+const {
+  titulo,
+  descripcion = 'VELTRI · scooters eléctricos en Chile. Retiro en La Cisterna o despacho según comuna.',
+  producto = productoDestacado,
+  ocultarBarraAlInicio = false,
+} = Astro.props;
+const fichaUrl = `/scooters/${producto.slug}/`;
+---
+<!doctype html>
+<html lang="es-CL">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    {tienda.modoDemostracion && <meta name="robots" content="noindex" />}
+    <title>{titulo}</title>
+    <meta name="description" content={descripcion} />
+    <meta name="theme-color" content="#f7f8f4" />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+  </head>
+  <body class="con-barra">
+    <a class="skip-link" href="#contenido">Saltar al contenido</a>
+    <header class="site-header">
+      <div class="wrap">
+        <a class="wordmark" href="/" aria-label="VELTRI, inicio">VELTRI<span aria-hidden="true">.</span></a>
+        <nav class="site-nav" aria-label="Principal">
+          <a href={fichaUrl}>{producto.nombreCorto}</a>
+        </nav>
+      </div>
+    </header>
+
+    <slot name="subnav" />
+
+    <main id="contenido">
+      <slot />
+    </main>
+
+    <footer class="wrap site-footer">
+      <p class="quiet">
+        © VELTRI · La Cisterna, Santiago.
+        {tienda.modoDemostracion && ' Prototipo: compra y contacto en modo demostración.'}
+      </p>
+    </footer>
+
+    <BarraCompra producto={producto} ocultarAlInicio={ocultarBarraAlInicio} />
+    <DialogoCompra producto={producto} />
+    {!enlaceWhatsapp(producto.mensajeWhatsapp) && <DialogoConsulta producto={producto} />}
+
+    <script>
+      // 1) Abrir diálogos de compra y consulta
+      for (const boton of document.querySelectorAll('[data-open]')) {
+        boton.addEventListener('click', () => document.getElementById(boton.dataset.open)?.showModal());
+      }
+      // Cerrar con clic fuera del cuadro (Esc ya funciona por defecto)
+      for (const dialogo of document.querySelectorAll('dialog')) {
+        dialogo.addEventListener('click', (e) => { if (e.target === dialogo) dialogo.close(); });
+      }
+
+      // 2) Cambio de modalidad de entrega y botón de pago (demostración)
+      const compra = document.getElementById('compra');
+      if (compra) {
+        const resultado = compra.querySelector('[data-resultado]');
+        const modoActual = () => compra.querySelector('input[name="entrega"]:checked').value;
+        const actualizar = () => {
+          for (const el of compra.querySelectorAll('[data-modo]')) el.hidden = el.dataset.modo !== modoActual();
+          resultado.textContent = '';
+        };
+        compra.addEventListener('change', (e) => { if (e.target.name === 'entrega') actualizar(); });
+        compra.querySelector('[data-continuar]').addEventListener('click', () => {
+          resultado.textContent = modoActual() === 'despacho'
+            ? 'Demostración: aquí se conectará la pasarela de pago. Antes de cobrar te confirmaremos costo y plazo de despacho según tu comuna. No se realizó ningún cobro.'
+            : 'Demostración: aquí se conectará la pasarela de pago y coordinaremos el retiro en La Cisterna. No se realizó ningún cobro.';
+        });
+        compra.addEventListener('close', () => { resultado.textContent = ''; });
+        actualizar();
+      }
+
+      // 3) Galería: cambiar foto principal al elegir una miniatura
+      for (const galeria of document.querySelectorAll('[data-gallery]')) {
+        const principal = galeria.querySelector('[data-gallery-main]');
+        const miniaturas = galeria.querySelectorAll('button[data-src]');
+        for (const mini of miniaturas) {
+          mini.addEventListener('click', () => {
+            principal.src = mini.dataset.src;
+            principal.alt = mini.dataset.alt;
+            principal.width = Number(mini.dataset.ancho);
+            principal.height = Number(mini.dataset.alto);
+            for (const m of miniaturas) m.setAttribute('aria-pressed', String(m === mini));
+          });
+        }
+      }
+
+      // 4) Pestañas de la ficha: marcar la sección visible
+      const enlaces = [...document.querySelectorAll('[data-tabs] a[href^="#"]')];
+      if (enlaces.length && 'IntersectionObserver' in window) {
+        const marcar = (id) => {
+          for (const a of enlaces) {
+            if (a.getAttribute('href') === `#${id}`) a.setAttribute('aria-current', 'location');
+            else a.removeAttribute('aria-current');
+          }
+        };
+        const observador = new IntersectionObserver((entradas) => {
+          for (const entrada of entradas) if (entrada.isIntersecting) marcar(entrada.target.id);
+        }, { rootMargin: '-40% 0px -55% 0px' });
+        for (const a of enlaces) {
+          const seccion = document.querySelector(a.getAttribute('href'));
+          if (seccion) observador.observe(seccion);
+        }
+      }
+
+      // 5) Portada: la barra inferior aparece cuando los botones principales salen de la pantalla
+      const barra = document.querySelector('[data-buybar][data-oculta-al-inicio]');
+      const accionesHero = document.querySelector('[data-hero-actions]');
+      if (barra && accionesHero && 'IntersectionObserver' in window) {
+        new IntersectionObserver(([entrada]) => {
+          barra.toggleAttribute('data-oculta', entrada.isIntersecting || entrada.boundingClientRect.top > 0);
+        }).observe(accionesHero);
+      }
+    </script>
+  </body>
+</html>

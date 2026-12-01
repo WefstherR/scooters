@@ -1,0 +1,30 @@
+---
+// Barra de producto fija arriba (inspirada en la ficha de Xiaomi):
+// nombre, pestañas General / Especificaciones / Entrega / Ficha PDF y botones de compra.
+import Acciones from './Acciones.astro';
+import { clp } from '../data/veltri.js';
+
+const { producto, pagina = 'ficha' } = Astro.props; // pagina: 'ficha' | 'pdf'
+const base = `/scooters/${producto.slug}/`;
+const ancla = (id) => (pagina === 'ficha' ? `#${id}` : `${base}#${id}`);
+---
+<nav class="subnav" aria-label={`Secciones de ${producto.nombreCorto}`}>
+  <div class="wrap">
+    <a class="subnav-name" href={base}>{producto.nombreCorto}</a>
+    <ul class="subnav-tabs" data-tabs>
+      <li><a href={ancla('general')}>General</a></li>
+      <li><a href={ancla('especificaciones')}>Especificaciones</a></li>
+      <li><a href={ancla('entrega')}>Entrega</a></li>
+      <li>
+        <a href={`${base}ficha-tecnica/`} target={pagina === 'ficha' ? '_blank' : undefined} aria-current={pagina === 'pdf' ? 'page' : undefined}>
+          Ficha técnica PDF
+          {pagina === 'ficha' && <><svg width="13" height="13" viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2.2" d="M14 4h6v6M20 4l-9 9M18 14v6H4V6h6"/></svg><span class="visually-hidden">(se abre en una pestaña nueva)</span></>}
+        </a>
+      </li>
+    </ul>
+    <div class="subnav-cta">
+      <span class="price-mini">{clp(producto.precio)}</span>
+      <Acciones producto={producto} clase="actions" />
+    </div>
+  </div>
+</nav>

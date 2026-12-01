@@ -1,0 +1,68 @@
+---
+// Paso de compra (demostración): 1 unidad, retiro o despacho, subtotal.
+import { tienda, clp } from '../data/veltri.js';
+
+const { producto } = Astro.props;
+const { retiro, despacho } = tienda.entrega;
+const textoCosto = (costo) => (costo === null ? 'Por confirmar' : costo === 0 ? 'Sin costo' : clp(costo));
+---
+<dialog id="compra" aria-labelledby="compra-titulo">
+  <form method="dialog" class="dialog-body">
+    <div class="dialog-top">
+      <div>
+        {tienda.modoDemostracion && <p class="demo-tag">Modo demostración · no se cobra</p>}
+        <h2 id="compra-titulo">Comprar 1 unidad</h2>
+      </div>
+      <button class="dialog-close" value="cerrar" aria-label="Cerrar">×</button>
+    </div>
+
+    <div class="order-line">
+      <img src={producto.fotos[0].src} alt="" width="60" height="60" />
+      <p><strong>{producto.nombre}</strong><br /><span class="quiet">1 unidad · {clp(producto.precio)} CLP</span></p>
+    </div>
+
+    <fieldset>
+      <legend>¿Cómo lo quieres recibir?</legend>
+      <label class="option">
+        <input type="radio" name="entrega" value="retiro" checked />
+        <span>{retiro.titulo}<small>{textoCosto(retiro.costo)} · {retiro.detalle}</small></span>
+      </label>
+      <label class="option">
+        <input type="radio" name="entrega" value="despacho" />
+        <span>{despacho.titulo}<small>{despacho.detalle}</small></span>
+      </label>
+    </fieldset>
+
+    <div aria-live="polite">
+      <dl class="totals" data-modo="retiro">
+        <div><dt>Scooter</dt><dd>{clp(producto.precio)}</dd></div>
+        <div><dt>Retiro</dt><dd>{textoCosto(retiro.costo)}</dd></div>
+        {retiro.costo === null
+          ? <div class="total"><dt>Subtotal</dt><dd>{clp(producto.precio)}</dd></div>
+          : <div class="total"><dt>Total</dt><dd>{clp(producto.precio + retiro.costo)}</dd></div>}
+      </dl>
+      <dl class="totals" data-modo="despacho" hidden>
+        {despacho.costo === null ? (
+          <>
+            <div class="total"><dt>Subtotal (scooter)</dt><dd>{clp(producto.precio)}</dd></div>
+            <div><dt>Despacho</dt><dd class="pending">Por confirmar según comuna</dd></div>
+            {despacho.plazo === null && <div><dt>Plazo</dt><dd class="pending">Por confirmar</dd></div>}
+          </>
+        ) : (
+          <>
+            <div><dt>Scooter</dt><dd>{clp(producto.precio)}</dd></div>
+            <div><dt>Despacho</dt><dd>{clp(despacho.costo)}</dd></div>
+            <div class="total"><dt>Total</dt><dd>{clp(producto.precio + despacho.costo)}</dd></div>
+          </>
+        )}
+      </dl>
+      <p class="quiet" data-modo="despacho" hidden>Te confirmamos costo y plazo de despacho según tu comuna antes de pagar.</p>
+    </div>
+
+    <div class="dialog-actions">
+      <button class="button" type="button" data-continuar>Continuar al pago</button>
+      <button class="button secondary" value="cerrar">Cerrar</button>
+    </div>
+    <p class="demo-result" role="status" data-resultado></p>
+  </form>
+</dialog>
