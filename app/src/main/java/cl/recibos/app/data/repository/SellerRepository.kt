@@ -5,6 +5,7 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
+import cl.recibos.app.domain.model.Branding
 import cl.recibos.app.domain.model.PaymentMethod
 import cl.recibos.app.domain.model.ReceiptAccent
 import cl.recibos.app.domain.model.SellerProfile
@@ -24,6 +25,13 @@ class SellerRepository(private val store: DataStore<Preferences>) {
             logoPath = p[LOGO],
             showLogo = p[SHOW_LOGO] ?: true,
             accent = p[ACCENT]?.let { runCatching { ReceiptAccent.valueOf(it) }.getOrNull() } ?: ReceiptAccent.GRAPHITE,
+            showBranding = p[SHOW_BRANDING] ?: true,
+            branding = Branding(
+                name = p[BRAND_NAME] ?: Branding.DEFAULT.name,
+                tagline = p[BRAND_TAGLINE] ?: Branding.DEFAULT.tagline,
+                website = p[BRAND_WEBSITE] ?: Branding.DEFAULT.website,
+                callToAction = p[BRAND_CTA] ?: Branding.DEFAULT.callToAction,
+            ),
         )
     }
 
@@ -42,6 +50,12 @@ class SellerRepository(private val store: DataStore<Preferences>) {
             if (profile.logoPath != null) p[LOGO] = profile.logoPath else p.remove(LOGO)
             p[SHOW_LOGO] = profile.showLogo
             p[ACCENT] = profile.accent.name
+            p[SHOW_BRANDING] = profile.showBranding
+            val branding = profile.branding.trimmed()
+            p[BRAND_NAME] = branding.name
+            p[BRAND_TAGLINE] = branding.tagline
+            p[BRAND_WEBSITE] = branding.website
+            p[BRAND_CTA] = branding.callToAction
         }
     }
 
@@ -57,6 +71,11 @@ class SellerRepository(private val store: DataStore<Preferences>) {
         val LOGO = stringPreferencesKey("seller_logo_path")
         val SHOW_LOGO = booleanPreferencesKey("seller_show_logo")
         val ACCENT = stringPreferencesKey("receipt_accent")
+        val SHOW_BRANDING = booleanPreferencesKey("brand_show")
+        val BRAND_NAME = stringPreferencesKey("brand_name")
+        val BRAND_TAGLINE = stringPreferencesKey("brand_tagline")
+        val BRAND_WEBSITE = stringPreferencesKey("brand_website")
+        val BRAND_CTA = stringPreferencesKey("brand_cta")
         val LAST_METHOD = stringPreferencesKey("last_payment_method")
     }
 }

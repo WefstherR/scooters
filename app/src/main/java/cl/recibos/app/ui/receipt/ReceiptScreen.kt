@@ -242,6 +242,13 @@ fun ReceiptScreen(
                     }
                     if (!receipt.isDraft) StatusHeader(receipt, onMarkPaid = { confirm = PendingConfirm.MARK_PAID })
                     ReceiptPreview(state)
+                    if (receipt.seller.branding.isVisible && receipt.status != PaymentStatus.VOID) {
+                        Text(
+                            "En el PDF, tu web y su QR van en una hoja aparte. Se cambian en Datos del vendedor.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                     if (!receipt.isDraft) {
                         ExportActions(
                             format = state.shareFormat,

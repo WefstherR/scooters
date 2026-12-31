@@ -3,6 +3,7 @@ package cl.recibos.app.ui.home
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import cl.recibos.app.data.repository.DateFilter
+import cl.recibos.app.data.repository.PeriodUnit
 import cl.recibos.app.data.repository.ReceiptFilter
 import cl.recibos.app.data.repository.ReceiptRepository
 import cl.recibos.app.data.repository.SellerRepository
@@ -20,6 +21,7 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
+import java.time.LocalDate
 
 data class HomeSummary(
     val issuedCount: Int = 0,
@@ -28,13 +30,17 @@ data class HomeSummary(
     val pendingCount: Int = 0,
 ) {
     companion object {
-        fun of(receipts: List<Receipt>): HomeSummary {
+        /** Con [method], los pagos divididos suman solo la parte recibida por ese medio. */
+        fun of(receipts: List<Receipt>, method: PaymentMethod? = null): HomeSummary {
+            fun amount(receipt: Receipt): Long =
+                if (method == null) receipt.totals.total
+                else receipt.resolvedPayments.filter { it.method == method }.sumOf { it.amount }
             val issued = receipts.filter { !it.isDraft && it.status != PaymentStatus.VOID }
             val pending = issued.filter { it.status == PaymentStatus.PENDING }
             return HomeSummary(
                 issuedCount = issued.size,
-                receivedAmount = issued.filter { it.status == PaymentStatus.PAID }.sumOf { it.totals.total },
-                pendingAmount = pending.sumOf { it.totals.total },
+                receivedAmount = issued.filter { it.status == PaymentStatus.PAID }.sumOf(::amount),
+                pendingAmount = pending.sumOf(::amount),
                 pendingCount = pending.size,
             )
         }
@@ -53,7 +59,11 @@ data class HomeUiState(
 }
 
 @OptIn(FlowPreview::class, ExperimentalCoroutinesApi::class)
-class HomeViewModel(receipts: ReceiptRepository, seller: SellerRepository) : ViewModel() {
+class HomeViewModel(
+    receipts: ReceiptRepository,
+    seller: SellerRepository,
+    private val today: () -> LocalDate = LocalDate::now,
+) : ViewModel() {
 
     private val filter = MutableStateFlow(ReceiptFilter())
 
@@ -61,18 +71,33 @@ class HomeViewModel(receipts: ReceiptRepository, seller: SellerRepository) : Vie
         .debounce { if (it.query.isEmpty()) 0 else 200 }
         .flatMapLatest { f -> receipts.observe(f).map { f to it } }
 
-    val state: StateFlow<HomeUiState> = combine(filter, results, seller.profile) { current, (_, list), profile ->
+    val state: StateFlow<HomeUiState> = combine(filter, results, seller.profile) { current, (applied, list), profile ->
         HomeUiState(
             filter = current,
             drafts = list.filter { it.isDraft },
             issued = list.filter { !it.isDraft },
-            summary = HomeSummary.of(list),
+            summary = HomeSummary.of(list, applied.method),
             sellerConfigured = profile.isConfigured,
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), HomeUiState())
 
     fun onQueryChange(query: String) = filter.update { it.copy(query = query) }
     fun onDateFilter(date: DateFilter) = filter.update { it.copy(date = date) }
+
+    /** Cambia entre día, semana, mes y año conservando la fecha que se estaba mirando. */
+    fun onPeriodUnit(unit: PeriodUnit) = filter.update {
+        val anchor = (it.date as? DateFilter.Period)?.anchor ?: today()
+        it.copy(date = DateFilter.Period(unit, anchor))
+    }
+
+    fun onShiftPeriod(steps: Long) = updatePeriod { it.shift(steps) }
+    fun onPeriodDate(date: LocalDate) = updatePeriod { it.copy(anchor = date) }
+
+    private fun updatePeriod(transform: (DateFilter.Period) -> DateFilter.Period) = filter.update {
+        val period = it.date as? DateFilter.Period ?: return@update it
+        it.copy(date = transform(period))
+    }
+
     fun onMethodFilter(method: PaymentMethod?) = filter.update { it.copy(method = method) }
     fun clearFilters() = filter.update { ReceiptFilter() }
 }

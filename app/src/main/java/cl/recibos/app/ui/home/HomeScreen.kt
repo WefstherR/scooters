@@ -18,17 +18,17 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.DateRangePicker
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FilterChip
@@ -42,6 +42,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.material3.rememberDateRangePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -62,6 +63,7 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import cl.recibos.app.AppContainer
 import cl.recibos.app.R
 import cl.recibos.app.data.repository.DateFilter
+import cl.recibos.app.data.repository.PeriodUnit
 import cl.recibos.app.domain.model.PaymentMethod
 import cl.recibos.app.domain.model.Receipt
 import cl.recibos.app.domain.util.Clp
@@ -69,6 +71,7 @@ import cl.recibos.app.domain.util.DateFormats
 import cl.recibos.app.domain.util.ReceiptNumber
 import cl.recibos.app.ui.components.StatusBadge
 import java.time.Instant
+import java.time.LocalDate
 import java.time.ZoneOffset
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -123,6 +126,9 @@ fun HomeScreen(
                         state = state,
                         onQuery = vm::onQueryChange,
                         onDate = vm::onDateFilter,
+                        onPeriodUnit = vm::onPeriodUnit,
+                        onShiftPeriod = vm::onShiftPeriod,
+                        onPeriodDate = vm::onPeriodDate,
                         onMethod = vm::onMethodFilter,
                     )
                 }
@@ -220,16 +226,20 @@ private fun SearchAndFilters(
     state: HomeUiState,
     onQuery: (String) -> Unit,
     onDate: (DateFilter) -> Unit,
+    onPeriodUnit: (PeriodUnit) -> Unit,
+    onShiftPeriod: (Long) -> Unit,
+    onPeriodDate: (LocalDate) -> Unit,
     onMethod: (PaymentMethod?) -> Unit,
 ) {
-    var dateMenu by remember { mutableStateOf(false) }
+    val date = state.filter.date
+    var dayDialog by remember { mutableStateOf(false) }
     var rangeDialog by remember { mutableStateOf(false) }
 
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         OutlinedTextField(
             value = state.filter.query,
             onValueChange = onQuery,
-            placeholder = { Text("Buscar por número, cliente o producto") },
+            placeholder = { Text("Número, cliente, producto o SKU") },
             leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
             trailingIcon = {
                 if (state.filter.query.isNotEmpty()) {
@@ -244,31 +254,60 @@ private fun SearchAndFilters(
             Modifier.horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Box {
+            FilterChip(selected = date == DateFilter.All, onClick = { onDate(DateFilter.All) }, label = { Text("Todo") })
+            PeriodUnit.entries.forEach { unit ->
                 FilterChip(
-                    selected = state.filter.date != DateFilter.All,
-                    onClick = { dateMenu = true },
-                    label = { Text(state.filter.date.label) },
-                    leadingIcon = { Icon(painterResource(R.drawable.ic_schedule), null, Modifier.size(18.dp)) },
-                    trailingIcon = { Icon(Icons.Default.ArrowDropDown, null) },
+                    selected = (date as? DateFilter.Period)?.unit == unit,
+                    onClick = { onPeriodUnit(unit) },
+                    label = { Text(unit.label) },
                 )
-                DropdownMenu(expanded = dateMenu, onDismissRequest = { dateMenu = false }) {
-                    listOf(DateFilter.All, DateFilter.Today, DateFilter.Last7Days, DateFilter.ThisMonth, DateFilter.LastMonth)
-                        .forEach { option ->
-                            DropdownMenuItem(text = { Text(option.label) }, onClick = { onDate(option); dateMenu = false })
-                        }
-                    DropdownMenuItem(text = { Text("Rango personalizado…") }, onClick = { dateMenu = false; rangeDialog = true })
-                }
             }
-            FilterChip(selected = state.filter.method == null, onClick = { onMethod(null) }, label = { Text("Todos") })
+            FilterChip(
+                selected = date is DateFilter.Custom,
+                onClick = { rangeDialog = true },
+                label = { Text(if (date is DateFilter.Custom) date.label else "Rango…") },
+            )
+        }
+        if (date is DateFilter.Period) {
+            PeriodNavigator(
+                period = date,
+                onShift = onShiftPeriod,
+                onPick = { dayDialog = true },
+                onToday = { onPeriodDate(LocalDate.now()) },
+            )
+        }
+        Row(
+            Modifier.horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            FilterChip(selected = state.filter.method == null, onClick = { onMethod(null) }, label = { Text("Todo medio de pago") })
             PaymentMethod.entries.forEach { method ->
                 FilterChip(
                     selected = state.filter.method == method,
                     onClick = { onMethod(if (state.filter.method == method) null else method) },
-                    label = { Text(method.label) },
+                    label = { Text(method.shortLabel) },
                 )
             }
         }
+    }
+
+    if (dayDialog && date is DateFilter.Period) {
+        val pickerState = rememberDatePickerState(
+            initialSelectedDateMillis = date.anchor.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli(),
+        )
+        DatePickerDialog(
+            onDismissRequest = { dayDialog = false },
+            confirmButton = {
+                TextButton(
+                    enabled = pickerState.selectedDateMillis != null,
+                    onClick = {
+                        pickerState.selectedDateMillis?.let { onPeriodDate(it.toLocalDateUtc()) }
+                        dayDialog = false
+                    },
+                ) { Text("Ir a la fecha") }
+            },
+            dismissButton = { TextButton(onClick = { dayDialog = false }) { Text("Cancelar") } },
+        ) { DatePicker(state = pickerState) }
     }
 
     if (rangeDialog) {
@@ -294,6 +333,24 @@ private fun SearchAndFilters(
                 showModeToggle = false,
                 modifier = Modifier.weight(1f),
             )
+        }
+    }
+}
+
+/** "‹ Diciembre 2026 ›": flechas para avanzar y toque en el texto para saltar a una fecha. */
+@Composable
+private fun PeriodNavigator(period: DateFilter.Period, onShift: (Long) -> Unit, onPick: () -> Unit, onToday: () -> Unit) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        IconButton(onClick = { onShift(-1) }) {
+            Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, contentDescription = "Período anterior")
+        }
+        TextButton(onClick = onPick, modifier = Modifier.weight(1f)) {
+            Icon(painterResource(R.drawable.ic_schedule), contentDescription = "Elegir fecha", Modifier.size(18.dp))
+            Text("  " + period.label, style = MaterialTheme.typography.titleSmall)
+        }
+        if (LocalDate.now() !in period) TextButton(onClick = onToday) { Text("Hoy") }
+        IconButton(onClick = { onShift(1) }) {
+            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = "Período siguiente")
         }
     }
 }

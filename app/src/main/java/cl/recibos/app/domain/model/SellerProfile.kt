@@ -9,6 +9,8 @@ data class SellerProfile(
     val logoPath: String? = null,
     val showLogo: Boolean = true,
     val accent: ReceiptAccent = ReceiptAccent.GRAPHITE,
+    val showBranding: Boolean = true,
+    val branding: Branding = Branding.DEFAULT,
 ) {
     val isConfigured: Boolean get() = name.isNotBlank()
 
@@ -19,5 +21,6 @@ data class SellerProfile(
         thanksMessage = thanksMessage.trim(),
         logoPath = if (showLogo) logoPath else null,
         accent = accent,
+        branding = if (showBranding) branding.trimmed() else Branding(),
     )
 }

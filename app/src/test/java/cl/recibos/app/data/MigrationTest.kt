@@ -8,6 +8,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import cl.recibos.app.data.local.AppDatabase
 import cl.recibos.app.data.local.Migrations
 import cl.recibos.app.data.local.toDomain
+import cl.recibos.app.domain.model.Branding
 import cl.recibos.app.domain.model.PaymentMethod
 import cl.recibos.app.domain.model.PaymentPart
 import kotlinx.coroutines.runBlocking
@@ -20,7 +21,7 @@ import java.io.File
 
 /**
  * Verifica que actualizar la app conserve los comprobantes ya emitidos: crea una base de datos
- * con el esquema exacto de la versión 1 (app/schemas/.../1.json), la abre con la versión actual
+ * con el esquema exacto de una versión anterior (app/schemas/.../N.json), la abre con la versión actual
  * y Room valida que el esquema migrado coincida con el esperado.
  */
 @RunWith(AndroidJUnit4::class)
@@ -29,9 +30,13 @@ class MigrationTest {
 
     private val context: Context = ApplicationProvider.getApplicationContext()
 
-    @Test fun `version 1 a 2 conserva comprobantes y crea su medio de pago`() = runBlocking {
-        val file = context.getDatabasePath("migration-test.db").apply { parentFile?.mkdirs(); delete() }
-        createVersion1(file)
+    @Test fun `version 1 conserva comprobantes y crea su medio de pago`() = checkMigration(from = 1)
+
+    @Test fun `version 2 conserva comprobantes y agrega sku y marca vacios`() = checkMigration(from = 2)
+
+    private fun checkMigration(from: Int) = runBlocking {
+        val file = context.getDatabasePath("migration-test-$from.db").apply { parentFile?.mkdirs(); delete() }
+        createVersion(file, from)
 
         val db = Room.databaseBuilder(context, AppDatabase::class.java, file.absolutePath)
             .addMigrations(*Migrations.ALL)
@@ -43,14 +48,17 @@ class MigrationTest {
             assertEquals("Ana", receipt.client.name)
             assertEquals("", receipt.client.rut)
             assertEquals(null, receipt.reservedNumber)
+            assertEquals("Scooter", receipt.items.single().name)
+            assertEquals("", receipt.items.single().sku)
+            assertEquals(Branding(), receipt.seller.branding)
             assertEquals(listOf(PaymentPart(PaymentMethod.TRANSFER, 215_000, "OP-1")), receipt.payments)
         } finally {
             db.close()
         }
     }
 
-    private fun createVersion1(file: File) {
-        val schema = JSONObject(File("schemas/cl.recibos.app.data.local.AppDatabase/1.json").readText())
+    private fun createVersion(file: File, version: Int) {
+        val schema = JSONObject(File("schemas/cl.recibos.app.data.local.AppDatabase/$version.json").readText())
             .getJSONObject("database")
         val sqlite = SQLiteDatabase.openOrCreateDatabase(file, null)
         val entities = schema.getJSONArray("entities")
@@ -73,7 +81,10 @@ class MigrationTest {
                 "'GRAPHITE', 0, 0, 0, 0)",
         )
         sqlite.execSQL("INSERT INTO receipt_items (receipt_id, position, name, description, quantity, unit_price) VALUES (1, 0, 'Scooter', '', 1, 215000)")
-        sqlite.version = 1
+        if (version >= 2) {
+            sqlite.execSQL("INSERT INTO receipt_payments (receipt_id, position, method, amount, reference) VALUES (1, 0, 'TRANSFER', 215000, 'OP-1')")
+        }
+        sqlite.version = version
         sqlite.close()
     }
 }

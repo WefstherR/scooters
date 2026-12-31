@@ -13,7 +13,7 @@ interface ReceiptDao {
 
     /**
      * Historial filtrado. Todos los filtros son opcionales:
-     * - [query]: texto para cliente o producto ('' = sin filtro).
+     * - [query]: texto para cliente, producto o SKU ('' = sin filtro).
      * - [number]: número exacto de comprobante (null = sin filtro).
      * - [from]/[to]: rango de fecha en epoch millis, [to] exclusivo.
      * - [method]: nombre del enum PaymentMethod.
@@ -32,7 +32,8 @@ interface ReceiptDao {
                 OR (:query != '' AND client_name LIKE '%' || :query || '%')
                 OR (:query != '' AND id IN (
                         SELECT receipt_id FROM receipt_items
-                        WHERE name LIKE '%' || :query || '%' OR description LIKE '%' || :query || '%'))
+                        WHERE name LIKE '%' || :query || '%' OR description LIKE '%' || :query || '%'
+                           OR sku LIKE '%' || :query || '%'))
           )
         ORDER BY is_draft DESC, number DESC, updated_at DESC
         """,

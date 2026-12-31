@@ -4,6 +4,7 @@ import android.graphics.pdf.PdfRenderer
 import android.os.ParcelFileDescriptor
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import cl.recibos.app.domain.model.Branding
 import cl.recibos.app.domain.model.ClientInfo
 import cl.recibos.app.domain.model.PaymentMethod
 import cl.recibos.app.domain.model.PaymentPart
@@ -46,6 +47,17 @@ class ReceiptPdfInstrumentedTest {
         assertEquals("RECIBO-0001-20261123.pdf", file.name)
         assertTrue(file.readBytes().copyOfRange(0, 4).contentEquals("%PDF".toByteArray()))
         assertEquals(listOf(420 to 595), pages(file))
+    }
+
+    @Test fun pdfConWebAgregaUnaHojaDeMarca() = runBlocking {
+        val receipt = sample().let { it.copy(seller = it.seller.copy(branding = Branding.DEFAULT)) }
+        assertEquals(listOf(420 to 595, 420 to 595), pages(exporter.exportToCache(receipt, ExportFormat.PDF)))
+    }
+
+    @Test fun pdfConTituloYSkuLargosCabeEnUnaHoja() = runBlocking {
+        val item = ReceiptItem("Scooter Eléctrico con Asiento ".repeat(4), "Batería 48V con cargador ".repeat(4), 1, 215_000, "VLT-EM4-45KMH-ASIENTO-BOLSO-NEGRO")
+        val receipt = sample().copy(items = List(3) { item })
+        assertEquals(1, pages(exporter.exportToCache(receipt, ExportFormat.PDF)).size)
     }
 
     @Test fun pdfConMuchosProductosTieneVariasPaginasA5() = runBlocking {

@@ -33,6 +33,10 @@ data class ReceiptEntity(
     @ColumnInfo(name = "seller_thanks") val sellerThanks: String,
     @ColumnInfo(name = "seller_logo_path") val sellerLogoPath: String?,
     val accent: String,
+    @ColumnInfo(name = "brand_name", defaultValue = "''") val brandName: String,
+    @ColumnInfo(name = "brand_tagline", defaultValue = "''") val brandTagline: String,
+    @ColumnInfo(name = "brand_website", defaultValue = "''") val brandWebsite: String,
+    @ColumnInfo(name = "brand_cta", defaultValue = "''") val brandCta: String,
     @ColumnInfo(name = "created_at") val createdAt: Long,
     @ColumnInfo(name = "updated_at") val updatedAt: Long,
     @ColumnInfo(name = "issued_at") val issuedAt: Long?,
@@ -61,6 +65,7 @@ data class ReceiptItemEntity(
     val description: String,
     val quantity: Int,
     @ColumnInfo(name = "unit_price") val unitPrice: Long,
+    @ColumnInfo(defaultValue = "''") val sku: String,
 )
 
 /** Una modalidad de pago del comprobante (1 a 3 por comprobante). */

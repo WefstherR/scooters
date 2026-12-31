@@ -32,12 +32,14 @@ data class ItemForm(
     val description: String = "",
     val quantity: String = "1",
     val unitPrice: String = "",
+    val sku: String = "",
 ) {
     fun toItem() = ReceiptItem(
         name = name,
         description = description,
         quantity = quantity.toIntOrNull() ?: 0,
         unitPrice = Clp.parse(unitPrice) ?: 0,
+        sku = sku,
     )
 }
 
@@ -98,7 +100,7 @@ data class EditorUiState(
 
     /** Contenido comparable para saber si hay cambios sin guardar. */
     fun contentKey(): Any = listOf(
-        dateTime, status, items.map { listOf(it.name, it.description, it.quantity, it.unitPrice) },
+        dateTime, status, items.map { listOf(it.name, it.description, it.quantity, it.unitPrice, it.sku) },
         discount, payments.map { listOf(it.method, it.amount, it.reference) }, clientName, clientPhone, clientEmail, clientRut,
     )
 }
@@ -143,6 +145,7 @@ class EditorViewModel(
                             description = item.description,
                             quantity = item.quantity.toString(),
                             unitPrice = item.unitPrice.takeIf { it > 0 }?.toString().orEmpty(),
+                            sku = item.sku,
                         )
                     }.ifEmpty { listOf(ItemForm(key = nextKey++)) },
                     discount = draft.discount.takeIf { it > 0 }?.toString().orEmpty(),

@@ -331,19 +331,32 @@ private fun ItemEditor(
         }
         OutlinedTextField(
             value = item.name,
-            onValueChange = { v -> onChange { it.copy(name = v.take(80)) } },
+            // Los títulos largos se ven completos: el campo crece, sin saltos de línea.
+            onValueChange = { v -> onChange { it.copy(name = v.replace('\n', ' ').take(120)) } },
             label = { Text("Nombre del producto") },
-            singleLine = true,
+            maxLines = 3,
             isError = error != null && item.name.isBlank(),
             keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Next),
             modifier = Modifier.fillMaxWidth().focusRequester(focus),
         )
         OutlinedTextField(
             value = item.description,
-            onValueChange = { v -> onChange { it.copy(description = v.take(120)) } },
+            onValueChange = { v -> onChange { it.copy(description = v.replace('\n', ' ').take(120)) } },
             label = { Text("Modelo o descripción (opcional)") },
-            singleLine = true,
+            maxLines = 3,
             keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Next),
+            modifier = Modifier.fillMaxWidth(),
+        )
+        OutlinedTextField(
+            value = item.sku,
+            onValueChange = { v -> onChange { it.copy(sku = v.take(40)) } },
+            label = { Text("SKU (opcional)") },
+            singleLine = true,
+            keyboardOptions = KeyboardOptions(
+                capitalization = KeyboardCapitalization.Characters,
+                autoCorrectEnabled = false,
+                imeAction = ImeAction.Next,
+            ),
             modifier = Modifier.fillMaxWidth(),
         )
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.Top) {

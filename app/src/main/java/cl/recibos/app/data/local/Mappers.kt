@@ -1,5 +1,6 @@
 package cl.recibos.app.data.local
 
+import cl.recibos.app.domain.model.Branding
 import cl.recibos.app.domain.model.ClientInfo
 import cl.recibos.app.domain.model.PaymentMethod
 import cl.recibos.app.domain.model.PaymentPart
@@ -29,7 +30,7 @@ fun ReceiptWithItems.toDomain(): Receipt = Receipt(
     status = enumOr(receipt.status, PaymentStatus.PENDING),
     client = ClientInfo(receipt.clientName, receipt.clientPhone, receipt.clientEmail, receipt.clientRut),
     items = items.sortedBy { it.position }.map {
-        ReceiptItem(it.name, it.description, it.quantity, it.unitPrice)
+        ReceiptItem(it.name, it.description, it.quantity, it.unitPrice, it.sku)
     },
     discount = receipt.discount,
     payments = payments.sortedBy { it.position }
@@ -43,6 +44,7 @@ fun ReceiptWithItems.toDomain(): Receipt = Receipt(
         thanksMessage = receipt.sellerThanks,
         logoPath = receipt.sellerLogoPath,
         accent = enumOr(receipt.accent, ReceiptAccent.GRAPHITE),
+        branding = Branding(receipt.brandName, receipt.brandTagline, receipt.brandWebsite, receipt.brandCta),
     ),
     createdAt = receipt.createdAt,
     updatedAt = receipt.updatedAt,
@@ -73,6 +75,10 @@ fun Receipt.toEntity(): ReceiptEntity {
         sellerThanks = seller.thanksMessage,
         sellerLogoPath = seller.logoPath,
         accent = seller.accent.name,
+        brandName = seller.branding.name,
+        brandTagline = seller.branding.tagline,
+        brandWebsite = seller.branding.website,
+        brandCta = seller.branding.callToAction,
         createdAt = createdAt,
         updatedAt = updatedAt,
         issuedAt = issuedAt,
@@ -89,6 +95,7 @@ fun Receipt.itemEntities(receiptId: Long): List<ReceiptItemEntity> = items.mapIn
         description = item.description.trim(),
         quantity = item.quantity,
         unitPrice = item.unitPrice,
+        sku = item.sku.trim(),
     )
 }
 

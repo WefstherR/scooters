@@ -7,6 +7,7 @@ import android.graphics.pdf.PdfDocument
 import android.net.Uri
 import android.os.Environment
 import android.provider.MediaStore
+import cl.recibos.app.domain.model.Branding
 import cl.recibos.app.domain.model.Receipt
 import cl.recibos.app.domain.util.ExportFileName
 import kotlinx.coroutines.Dispatchers
@@ -25,7 +26,7 @@ enum class ExportFormat(val extension: String, val mimeType: String, val label: 
  */
 class ReceiptExporter(
     private val context: Context,
-    private val renderer: ReceiptRenderer = ReceiptRenderer(),
+    private val renderer: ReceiptRenderer = ReceiptRenderer(BrandSheet.create(context)),
 ) {
 
     fun fileName(receipt: Receipt, format: ExportFormat): String {
@@ -63,6 +64,17 @@ class ReceiptExporter(
                 renderer.drawPdfPage(page.canvas, layout, blocks, index, pages.size)
                 document.finishPage(page)
             }
+            // Última hoja: web y QR del vendedor.
+            layout.branding?.let { branding ->
+                val info = PdfDocument.PageInfo.Builder(
+                    ReceiptRenderer.PAGE_WIDTH.toInt(),
+                    ReceiptRenderer.PAGE_HEIGHT.toInt(),
+                    pages.size + 1,
+                ).create()
+                val page = document.startPage(info)
+                renderer.drawBrandPage(page.canvas, branding)
+                document.finishPage(page)
+            }
             document.writeTo(out)
         } finally {
             document.close()
@@ -72,6 +84,11 @@ class ReceiptExporter(
     /** Vista previa en pantalla, generada con el mismo diseño que los archivos. */
     suspend fun preview(receipt: Receipt, widthPx: Int, previewNumber: Int?): Bitmap = withContext(Dispatchers.Default) {
         renderer.renderBitmap(renderer.layout(receipt, previewNumber), widthPx)
+    }
+
+    /** Vista previa de la hoja de marca mientras se edita la configuración. */
+    suspend fun brandPreview(branding: Branding, widthPx: Int): Bitmap = withContext(Dispatchers.Default) {
+        renderer.renderBrandSheet(branding, widthPx)
     }
 
     /** Archivo temporal (caché privada) para compartir mediante FileProvider. */

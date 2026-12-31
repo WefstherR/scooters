@@ -4,9 +4,11 @@ import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import cl.recibos.app.data.repository.SellerRepository
+import cl.recibos.app.domain.model.Branding
 import cl.recibos.app.domain.model.ReceiptAccent
 import cl.recibos.app.domain.model.SellerProfile
 import cl.recibos.app.domain.util.ReceiptValidator
+import cl.recibos.app.domain.util.WebAddress
 import cl.recibos.app.export.LogoStorage
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -26,6 +28,10 @@ data class SettingsUiState(
     val emailError: String?
         get() = profile.email.takeIf { it.isNotBlank() && !ReceiptValidator.isValidEmail(it) }?.let { "El correo no parece válido." }
     val nameError: String? get() = if (profile.name.isBlank()) "Escribe tu nombre o el de tu negocio." else null
+    val websiteError: String?
+        get() = profile.branding.website.takeIf { it.isNotBlank() && WebAddress.toUrl(it) == null }
+            ?.let { "La web no parece válida. Ejemplo: www.mitienda.cl" }
+    val firstError: String? get() = nameError ?: emailError ?: websiteError
     val hasChanges: Boolean get() = profile != saved
 }
 
@@ -58,6 +64,12 @@ class SettingsViewModel(
     fun setThanks(v: String) = edit { it.copy(thanksMessage = v.take(160)) }
     fun setShowLogo(v: Boolean) = edit { it.copy(showLogo = v) }
     fun setAccent(v: ReceiptAccent) = edit { it.copy(accent = v) }
+    fun setShowBranding(v: Boolean) = edit { it.copy(showBranding = v) }
+    private fun editBranding(transform: (Branding) -> Branding) = edit { it.copy(branding = transform(it.branding)) }
+    fun setWebsite(v: String) = editBranding { it.copy(website = v.filterNot(Char::isWhitespace).take(Branding.MAX_WEBSITE)) }
+    fun setCallToAction(v: String) = editBranding { it.copy(callToAction = v.take(Branding.MAX_CTA)) }
+    fun setBrandName(v: String) = editBranding { it.copy(name = v.take(Branding.MAX_NAME)) }
+    fun setTagline(v: String) = editBranding { it.copy(tagline = v.take(Branding.MAX_TAGLINE)) }
     fun removeLogo() = edit { it.copy(logoPath = null) }
 
     fun onLogoPicked(uri: Uri?) {
@@ -77,9 +89,10 @@ class SettingsViewModel(
 
     fun save() {
         val s = _state.value
-        if (s.nameError != null || s.emailError != null) {
+        val error = s.firstError
+        if (error != null) {
             _state.update { it.copy(showErrors = true) }
-            viewModelScope.launch { _messages.send(s.nameError ?: s.emailError ?: "") }
+            viewModelScope.launch { _messages.send(error) }
             return
         }
         viewModelScope.launch {

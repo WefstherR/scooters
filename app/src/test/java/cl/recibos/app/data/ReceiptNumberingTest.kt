@@ -4,8 +4,10 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import cl.recibos.app.data.local.AppDatabase
 import cl.recibos.app.data.repository.DateFilter
+import cl.recibos.app.data.repository.PeriodUnit
 import cl.recibos.app.data.repository.ReceiptFilter
 import cl.recibos.app.data.repository.ReceiptRepository
+import cl.recibos.app.domain.model.Branding
 import cl.recibos.app.domain.model.ClientInfo
 import cl.recibos.app.domain.model.PaymentMethod
 import cl.recibos.app.domain.model.PaymentPart
@@ -187,7 +189,20 @@ class ReceiptNumberingTest {
         assertEquals(listOf(1), search(ReceiptFilter(query = "ana")))
         assertEquals(listOf(2), search(ReceiptFilter(query = "casco")))
         assertEquals(listOf(2), search(ReceiptFilter(method = PaymentMethod.CASH)))
-        assertEquals(listOf(2, 1), search(ReceiptFilter(date = DateFilter.ThisMonth)))
-        assertEquals(listOf(3), search(ReceiptFilter(date = DateFilter.LastMonth)))
+        assertEquals(listOf(2, 1), search(ReceiptFilter(date = DateFilter.Period(PeriodUnit.MONTH, LocalDate.of(2026, 11, 5)))))
+        assertEquals(listOf(3), search(ReceiptFilter(date = DateFilter.Period(PeriodUnit.MONTH, LocalDate.of(2026, 10, 31)))))
+        assertEquals(listOf(2, 1), search(ReceiptFilter(date = DateFilter.Period(PeriodUnit.DAY, LocalDate.of(2026, 11, 23)))))
+        assertEquals(emptyList<Int>(), search(ReceiptFilter(date = DateFilter.Period(PeriodUnit.DAY, LocalDate.of(2026, 11, 24)))))
+        assertEquals(listOf(3, 2, 1), search(ReceiptFilter(date = DateFilter.Period(PeriodUnit.YEAR, LocalDate.of(2026, 1, 1)))))
+    }
+
+    @Test fun `sku y marca se guardan, y el sku se puede buscar`() = runBlocking {
+        val branding = Branding("VELTRI", "Frase", "www.veltri.cl", "Más modelos")
+        val item = ReceiptItem("Scooter", "", 1, 215_000, sku = "VLT-E5MAX")
+        val issued = repo.issue(repo.saveDraft(draft().copy(items = listOf(item))), seller.copy(branding = branding))
+        val stored = repo.get(issued.id)!!
+        assertEquals("VLT-E5MAX", stored.items.single().sku)
+        assertEquals(branding, stored.seller.branding)
+        assertEquals(1, repo.observe(ReceiptFilter(query = "e5max")).first().size)
     }
 }

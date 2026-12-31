@@ -52,6 +52,8 @@ data class ReceiptItem(
     val description: String = "",
     val quantity: Int = 1,
     val unitPrice: Long = 0,
+    /** Código interno opcional del producto. */
+    val sku: String = "",
 ) {
     val lineTotal: Long get() = ReceiptCalculator.lineTotal(quantity, unitPrice)
 }
@@ -68,6 +70,8 @@ data class SellerSnapshot(
     val thanksMessage: String = "",
     val logoPath: String? = null,
     val accent: ReceiptAccent = ReceiptAccent.GRAPHITE,
+    /** Vacío = el comprobante no lleva hoja de marca. */
+    val branding: Branding = Branding(),
 )
 
 data class Receipt(

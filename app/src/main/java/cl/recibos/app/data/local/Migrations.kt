@@ -29,5 +29,15 @@ object Migrations {
         }
     }
 
-    val ALL = arrayOf(MIGRATION_1_2)
+    /** v2 → v3: SKU del producto y hoja de marca (web, frase y llamado). */
+    val MIGRATION_2_3 = object : Migration(2, 3) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL("ALTER TABLE `receipt_items` ADD COLUMN `sku` TEXT NOT NULL DEFAULT ''")
+            listOf("brand_name", "brand_tagline", "brand_website", "brand_cta").forEach { column ->
+                db.execSQL("ALTER TABLE `receipts` ADD COLUMN `$column` TEXT NOT NULL DEFAULT ''")
+            }
+        }
+    }
+
+    val ALL = arrayOf(MIGRATION_1_2, MIGRATION_2_3)
 }

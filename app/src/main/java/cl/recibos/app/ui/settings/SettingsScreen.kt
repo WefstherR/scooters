@@ -1,5 +1,6 @@
 package cl.recibos.app.ui.settings
 
+import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -14,6 +15,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -44,10 +46,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
@@ -63,7 +67,9 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import cl.recibos.app.AppContainer
 import cl.recibos.app.R
 import cl.recibos.app.domain.model.ReceiptAccent
+import cl.recibos.app.export.ReceiptExporter
 import cl.recibos.app.ui.components.SectionCard
+import kotlinx.coroutines.delay
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -163,6 +169,8 @@ fun SettingsScreen(container: AppContainer, onBack: () -> Unit) {
                     }
                 }
 
+                BrandingSection(state, vm, container.exporter)
+
                 SectionCard("Apariencia del comprobante") {
                     Text("Color de acento", style = MaterialTheme.typography.bodyMedium)
                     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -194,6 +202,84 @@ fun SettingsScreen(container: AppContainer, onBack: () -> Unit) {
         )
     }
 }
+
+/** Web, QR y textos de la hoja de marca, con vista previa en vivo. */
+@Composable
+private fun BrandingSection(state: SettingsUiState, vm: SettingsViewModel, exporter: ReceiptExporter) {
+    val branding = state.profile.branding
+    val enabled = state.profile.showBranding
+    SectionCard("Tu web y código QR") {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("Agregar a los comprobantes", style = MaterialTheme.typography.bodyMedium)
+                Text(
+                    "En el PDF va en una hoja aparte; en la imagen, al final.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Switch(checked = enabled, onCheckedChange = vm::setShowBranding)
+        }
+        if (enabled) {
+            OutlinedTextField(
+                value = branding.website,
+                onValueChange = vm::setWebsite,
+                label = { Text("Página web") },
+                singleLine = true,
+                isError = state.websiteError != null,
+                supportingText = {
+                    Text(
+                        state.websiteError
+                            ?: branding.url?.let { "El QR abrirá $it" }
+                            ?: "Escribe tu web para generar el QR.",
+                    )
+                },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Next),
+                modifier = Modifier.fillMaxWidth(),
+            )
+            BrandTextField(branding.callToAction, vm::setCallToAction, "Texto de invitación")
+            BrandTextField(branding.name, vm::setBrandName, "Nombre de la marca (opcional)")
+            BrandTextField(branding.tagline, vm::setTagline, "Frase (opcional)")
+
+            val preview by produceState<Bitmap?>(null, branding) {
+                value = if (branding.isVisible) {
+                    delay(250)
+                    runCatching { exporter.brandPreview(branding, PREVIEW_WIDTH) }.getOrNull()
+                } else {
+                    null
+                }
+            }
+            preview?.let { bitmap ->
+                Image(
+                    bitmap.asImageBitmap(),
+                    contentDescription = "Vista previa de la hoja con tu web y su código QR",
+                    contentScale = ContentScale.FillWidth,
+                    modifier = Modifier
+                        .align(Alignment.CenterHorizontally)
+                        .widthIn(max = 260.dp)
+                        .fillMaxWidth()
+                        .aspectRatio(bitmap.width.toFloat() / bitmap.height)
+                        .border(BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant), MaterialTheme.shapes.small)
+                        .clip(MaterialTheme.shapes.small),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun BrandTextField(value: String, onValueChange: (String) -> Unit, label: String) {
+    OutlinedTextField(
+        value = value,
+        onValueChange = onValueChange,
+        label = { Text(label) },
+        singleLine = true,
+        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Next),
+        modifier = Modifier.fillMaxWidth(),
+    )
+}
+
+private const val PREVIEW_WIDTH = 780
 
 @Composable
 private fun LogoThumb(path: String?) {

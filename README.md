@@ -10,11 +10,12 @@ App nativa para Android que permite a un vendedor particular registrar una venta
 
 | Área | Qué incluye |
 | --- | --- |
-| Inicio | Botón «Nuevo comprobante», resumen (recibido, pendiente, emitidos), historial, buscador por número/cliente/producto, filtros por fecha y método de pago |
-| Comprobante | Numeración correlativa automática (0001, 0002…), fecha y hora editables, estado Pagado/Pendiente, varios productos, descuento fijo, totales automáticos en CLP |
+| Inicio | Botón «Nuevo comprobante», resumen (recibido, pendiente, emitidos), historial, buscador por número/cliente/producto/SKU, filtros por **día, semana, mes, año** (con flechas para avanzar y retroceder) o rango libre, y por medio de pago. El resumen se recalcula según el filtro |
+| Comprobante | Numeración correlativa automática (0001, 0002…), fecha y hora editables, estado Pagado/Pendiente, varios productos con SKU opcional, descuento fijo, totales automáticos en CLP |
 | Cliente | Nombre, RUT (validado con dígito verificador), teléfono/WhatsApp y correo; todos opcionales |
 | Pago | Efectivo, transferencia o link de pago, o **pago dividido en 2 o 3 medios** (ej. transferencia + efectivo) con el monto de cada uno; N.º de operación opcional. «Pagado» exige confirmación manual |
-| Diseño | Mismo diseño en PDF (A5 vertical) y PNG (1440 px de ancho, alto según contenido). Logo opcional y color de acento |
+| Diseño | Mismo diseño en PDF (A5 vertical) y PNG (1440 px de ancho, alto según contenido). Logo opcional y color de acento. Con títulos o SKU largos se compacta solo para caber en una hoja |
+| Tu web y QR | Hoja final del PDF y franja al final del PNG con tu marca, texto de invitación, web y código QR. Todo se edita en Configuración o se desactiva; el QR se genera en el teléfono, sin internet |
 | Entrega | Descargar PDF/PNG en `Descargas/Recibos`, compartir por WhatsApp, correo o Android Sharesheet. Nada se envía solo |
 | Historial | Volver a exportar sin duplicar, duplicar como nuevo, anular conservando el número, **borrar y rehacer con el mismo número**, editar borradores, marcar pendiente como pagado |
 | Vendedor | Nombre comercial, logo, teléfono, correo, mensaje de agradecimiento y apariencia. Cada recibo emitido guarda una copia de estos datos |
@@ -32,13 +33,18 @@ App nativa para Android que permite a un vendedor particular registrar una venta
     recupera el mismo número. Si ese borrador se descarta y era el último número, lo toma el próximo comprobante;
     si era un número intermedio, queda sin usar.
 - Pago dividido: entre 2 y 3 medios distintos, cada uno con monto mayor a cero, y la suma debe ser igual al total.
-- Las actualizaciones de la base de datos se hacen con migraciones: al instalar una versión nueva se conservan los comprobantes.
+- Las actualizaciones de la base de datos se hacen con migraciones: al instalar una versión nueva se conservan los comprobantes,
+  siempre que el APK nuevo esté firmado con la misma llave que el instalado (ver «Actualizar sin perder datos»).
 - Con estado **Pendiente** el recibo dice «TOTAL PENDIENTE» y su texto legal aclara que no acredita la recepción de dinero.
+- Ajuste a una hoja: primero se reducen las separaciones y luego la letra (hasta un 80 %), sin cortar texto. Si hay tantos
+  productos que ni así cabe, vuelve al tamaño normal y sigue en otra hoja.
+- La hoja con tu web se guarda con cada comprobante al emitirlo: los emitidos antes no cambian. Un comprobante anulado no la lleva.
 - Montos en pesos chilenos, enteros, con punto de miles: `$215.000`.
 
 ## Tecnología
 
-Kotlin · Jetpack Compose + Material 3 · MVVM · Room · DataStore · `PdfDocument` · FileProvider · MediaStore.
+Kotlin · Jetpack Compose + Material 3 · MVVM · Room · DataStore · `PdfDocument` · FileProvider · MediaStore · ZXing (QR).
+Tipografías de la hoja de marca: Manrope e Inter (licencia OFL, en `app/src/main/assets/licenses`).
 Android 10 (API 29) o superior. **Sin permisos peligrosos ni permiso de internet.**
 
 ```
@@ -49,7 +55,7 @@ app/src/main/java/cl/recibos/app/
 ├── data/
 │   ├── local/         Room: entidades, DAO, base de datos, mapeadores
 │   └── repository/    ReceiptRepository (numeración, emisión, anulación), SellerRepository (DataStore), filtros
-├── export/            ReceiptRenderer (diseño único), ReceiptExporter (PDF/PNG/Descargas), ShareIntents, LogoStorage
+├── export/            ReceiptRenderer (diseño único), BrandSheet (web y QR), QrCode, ReceiptExporter (PDF/PNG/Descargas), ShareIntents, LogoStorage
 ├── ui/                Pantallas Compose + ViewModels
 │   ├── home/          Inicio e historial
 │   ├── editor/        Formulario del comprobante
@@ -103,6 +109,13 @@ También publica muestras de comprobantes generados (`muestras-comprobantes`).
    ```
 3. `./gradlew assembleRelease` → `app/build/outputs/apk/release/app-release.apk` (reducido con R8).
 
+### Actualizar sin perder datos
+
+Android solo instala una versión nueva encima de la anterior si ambas tienen la **misma firma**. Los APK de prueba
+(`app-debug.apk`) se firman con una llave que cada computador crea por su cuenta, así que uno compilado en GitHub y otro
+en tu computador no se reemplazan entre sí: el teléfono rechaza la instalación, y **desinstalar borra los comprobantes**.
+Para uso diario, compila siempre en el mismo computador o usa un APK de release con tu propia llave.
+
 ## Pruebas
 
 `app/src/test` contiene pruebas que se ejecutan en el computador (JUnit + Robolectric):
@@ -112,9 +125,11 @@ También publica muestras de comprobantes generados (`muestras-comprobantes`).
 - `ReceiptValidatorTest`: validaciones del formulario, RUT y pago dividido.
 - `RutTest`: dígito verificador y formato del RUT.
 - `MigrationTest`: actualizar desde la versión anterior conserva los comprobantes.
+- `WebAddressTest` y `DateFilterTest`: direcciones web para el QR; rangos y textos de día, semana, mes y año.
+- `ScreensTest`: usa las pantallas reales (filtrar por mes, configurar la web, escribir un SKU) y deja capturas en `app/build/screens/`.
 - `ReceiptNumberingTest`: numeración correlativa con Room real (borradores sin número, anulados no reutilizados,
   emitidos inmutables, duplicar, borrar y rehacer, pago dividido, búsqueda y filtros).
-- `ReceiptExportTest`: paginación A5 sin cortar filas, PNG de alta resolución y re-exportación sin duplicados.
+- `ReceiptExportTest`: textos largos en una sola hoja, lectura real del QR, paginación A5 sin cortar filas, PNG de alta resolución y re-exportación sin duplicados.
   Deja muestras visuales en `app/build/receipt-samples/`.
 
 `app/src/androidTest` contiene `ReceiptPdfInstrumentedTest`, que genera PDFs reales y los vuelve a abrir para
