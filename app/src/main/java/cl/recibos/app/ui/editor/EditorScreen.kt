@@ -81,6 +81,7 @@ import cl.recibos.app.AppContainer
 import cl.recibos.app.R
 import cl.recibos.app.domain.model.PaymentMethod
 import cl.recibos.app.domain.model.PaymentStatus
+import cl.recibos.app.domain.model.SavedProduct
 import cl.recibos.app.domain.util.Clp
 import cl.recibos.app.domain.util.DateFormats
 import cl.recibos.app.domain.util.ReceiptNumber
@@ -88,7 +89,11 @@ import cl.recibos.app.domain.util.ReceiptValidator
 import cl.recibos.app.domain.util.Rut
 import cl.recibos.app.ui.theme.StatusColors
 import cl.recibos.app.ui.components.MoneyField
+import cl.recibos.app.ui.components.SavedPicker
 import cl.recibos.app.ui.components.SectionCard
+import cl.recibos.app.ui.components.Suggestions
+import cl.recibos.app.ui.components.search
+import cl.recibos.app.ui.components.summary
 import java.time.Instant
 import java.time.LocalTime
 import java.time.ZoneOffset
@@ -104,7 +109,7 @@ fun EditorScreen(
 ) {
     val vm: EditorViewModel = viewModel(
         key = "editor-$receiptId",
-        factory = viewModelFactory { initializer { EditorViewModel(container.receipts, container.seller, receiptId) } },
+        factory = viewModelFactory { initializer { EditorViewModel(container.receipts, container.seller, receiptId, container.catalog) } },
     )
     val state by vm.state.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
@@ -254,6 +259,7 @@ private fun TotalBar(state: EditorUiState, onPreview: () -> Unit) {
 private fun ProductsSection(state: EditorUiState, vm: EditorViewModel) {
     val errors = if (state.showErrors) state.validation.itemErrors else emptyMap()
     val totals = runCatching { state.toReceipt().totals }.getOrNull()
+    val products by vm.products.collectAsStateWithLifecycle()
     SectionCard(title = "Detalle de venta") {
         state.items.forEachIndexed { index, item ->
             key(item.key) {
@@ -266,6 +272,8 @@ private fun ProductsSection(state: EditorUiState, vm: EditorViewModel) {
                     autoFocus = index > 0 && index == state.items.lastIndex && item.name.isEmpty(),
                     onChange = { transform -> vm.updateItem(item.key, transform) },
                     onRemove = { vm.removeItem(item.key) },
+                    products = products,
+                    onUseProduct = { vm.useProduct(item.key, it) },
                 )
             }
         }
@@ -315,7 +323,10 @@ private fun ItemEditor(
     autoFocus: Boolean,
     onChange: ((ItemForm) -> ItemForm) -> Unit,
     onRemove: () -> Unit,
+    products: List<SavedProduct>,
+    onUseProduct: (SavedProduct) -> Unit,
 ) {
+    var picking by remember { mutableStateOf(false) }
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { if (autoFocus) runCatching { focus.requestFocus() } }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -325,6 +336,7 @@ private fun ItemEditor(
                 style = MaterialTheme.typography.titleSmall,
                 modifier = Modifier.weight(1f),
             )
+            if (products.isNotEmpty()) TextButton(onClick = { picking = true }) { Text("Elegir guardado") }
             if (canRemove) {
                 IconButton(onClick = onRemove) { Icon(Icons.Default.Close, "Quitar producto ${index + 1}") }
             }
@@ -339,6 +351,10 @@ private fun ItemEditor(
             keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Next),
             modifier = Modifier.fillMaxWidth().focusRequester(focus),
         )
+        // Sugiere mientras falta el precio: al elegir, se completa la fila y desaparecen.
+        if (item.name.trim().length >= 2 && item.unitPrice.isEmpty()) {
+            Suggestions(products.search(item.name).take(3), { it.name }, { it.summary }, onUseProduct)
+        }
         OutlinedTextField(
             value = item.description,
             onValueChange = { v -> onChange { it.copy(description = v.replace('\n', ' ').take(120)) } },
@@ -383,6 +399,9 @@ private fun ItemEditor(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
+    }
+    if (picking) {
+        SavedPicker("Productos guardados", products::search, { it.name }, { it.summary }, onUseProduct) { picking = false }
     }
 }
 
@@ -589,6 +608,8 @@ private fun ReceiptDataSection(state: EditorUiState, vm: EditorViewModel) {
 @Composable
 private fun ClientSection(state: EditorUiState, vm: EditorViewModel) {
     var expanded by rememberSaveable { mutableStateOf(!state.toReceipt().client.isEmpty) }
+    var picking by remember { mutableStateOf(false) }
+    val clients by vm.clients.collectAsStateWithLifecycle()
     val emailError = if (state.showErrors) state.validation.emailError else null
     val hasRutError = state.showErrors && state.validation.rutError != null
     LaunchedEffect(emailError, hasRutError) { if (emailError != null || hasRutError) expanded = true }
@@ -613,6 +634,7 @@ private fun ClientSection(state: EditorUiState, vm: EditorViewModel) {
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
+        if (clients.isNotEmpty()) TextButton(onClick = { picking = true }) { Text("Elegir cliente guardado") }
         AnimatedVisibility(visible = expanded) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(
@@ -623,6 +645,10 @@ private fun ClientSection(state: EditorUiState, vm: EditorViewModel) {
                     keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words, imeAction = ImeAction.Next),
                     modifier = Modifier.fillMaxWidth(),
                 )
+                if (state.clientName.trim().length >= 2 && state.clientRut.isEmpty() && state.clientPhone.isEmpty() && state.clientEmail.isEmpty()) {
+                    val suggestions = clients.search(state.clientName).filter { it.summary.isNotEmpty() }.take(3)
+                    Suggestions(suggestions, { it.info.name }, { it.summary }, vm::useClient)
+                }
                 val rutError = if (state.showErrors) state.validation.rutError else null
                 OutlinedTextField(
                     value = state.clientRut,
@@ -664,5 +690,8 @@ private fun ClientSection(state: EditorUiState, vm: EditorViewModel) {
                 )
             }
         }
+    }
+    if (picking) {
+        SavedPicker("Clientes guardados", clients::search, { it.info.name }, { it.summary }, vm::useClient) { picking = false }
     }
 }

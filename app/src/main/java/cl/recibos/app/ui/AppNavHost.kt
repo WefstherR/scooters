@@ -7,6 +7,8 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import cl.recibos.app.AppContainer
+import cl.recibos.app.ui.catalog.CatalogScreen
+import cl.recibos.app.ui.data.DataScreen
 import cl.recibos.app.ui.editor.EditorScreen
 import cl.recibos.app.ui.home.HomeScreen
 import cl.recibos.app.ui.receipt.ReceiptScreen
@@ -15,6 +17,8 @@ import cl.recibos.app.ui.settings.SettingsScreen
 object Routes {
     const val HOME = "home"
     const val SETTINGS = "settings"
+    const val CATALOG = "catalog"
+    const val DATA = "data"
     const val EDITOR = "editor?id={id}"
     const val RECEIPT = "receipt/{id}?issued={issued}"
 
@@ -37,6 +41,8 @@ fun AppNavHost(container: AppContainer) {
                     nav.navigate(if (receipt.isDraft) Routes.editor(receipt.id) else Routes.receipt(receipt.id))
                 },
                 onOpenSettings = { nav.navigate(Routes.SETTINGS) },
+                onOpenCatalog = { nav.navigate(Routes.CATALOG) },
+                onOpenData = { nav.navigate(Routes.DATA) },
             )
         }
         composable(
@@ -71,7 +77,13 @@ fun AppNavHost(container: AppContainer) {
             )
         }
         composable(Routes.SETTINGS) {
-            SettingsScreen(container = container, onBack = { nav.popBackStack() })
+            SettingsScreen(
+                container = container,
+                onBack = { nav.popBackStack() },
+                onOpenData = { nav.navigate(Routes.DATA) },
+            )
         }
+        composable(Routes.CATALOG) { CatalogScreen(container, onBack = { nav.popBackStack() }) }
+        composable(Routes.DATA) { DataScreen(container, onBack = { nav.popBackStack() }) }
     }
 }

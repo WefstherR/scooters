@@ -22,8 +22,12 @@ class ReceiptRepository(
     private val db: AppDatabase,
     private val clock: () -> Long = System::currentTimeMillis,
     private val today: () -> LocalDate = LocalDate::now,
+    private val catalog: CatalogRepository = CatalogRepository(db),
+    /** Aviso tras emitir, cambiar o borrar un comprobante emitido (para copiarlo a Google Sheets). */
+    private val onIssuedChanged: suspend () -> Unit = {},
 ) {
     private val dao = db.receiptDao()
+    private val syncDao = db.syncDao()
 
     fun observe(filter: ReceiptFilter): Flow<List<Receipt>> {
         val trimmed = filter.query.trim()
@@ -41,6 +45,8 @@ class ReceiptRepository(
     fun observeById(id: Long): Flow<Receipt?> = dao.observeById(id).map { it?.toDomain() }
 
     suspend fun get(id: Long): Receipt? = dao.getById(id)?.toDomain()
+
+    suspend fun getByNumber(number: Int): Receipt? = dao.getByNumber(number)?.toDomain()
 
     /** Número que recibirá el próximo comprobante emitido (solo informativo). */
     suspend fun nextNumber(): Int = currentCounter() + 1
@@ -81,7 +87,7 @@ class ReceiptRepository(
      * vendedor. Todo ocurre en una transacción, por lo que los números nunca se repiten ni
      * se reutilizan (tampoco los de comprobantes anulados).
      */
-    suspend fun issue(draftId: Long, seller: SellerSnapshot): Receipt = db.withTransaction {
+    suspend fun issue(draftId: Long, seller: SellerSnapshot): Receipt = changing {
         val draft = dao.getById(draftId)?.toDomain() ?: error("El borrador ya no existe.")
         check(draft.isDraft) { "Este comprobante ya fue emitido." }
         check(draft.status != PaymentStatus.VOID) { "No se puede emitir un comprobante anulado." }
@@ -105,6 +111,8 @@ class ReceiptRepository(
         dao.updateReceipt(issued.toEntity())
         dao.deletePayments(issued.id)
         dao.insertPayments(issued.paymentEntities(issued.id))
+        catalog.remember(issued)
+        syncDao.markPending(number)
         issued
     }
 
@@ -135,11 +143,12 @@ class ReceiptRepository(
      * recupera el mismo número. Sirve para corregir un comprobante sin saltarse la numeración.
      * Devuelve el id del nuevo borrador.
      */
-    suspend fun deleteAndRedo(id: Long): Long = db.withTransaction {
+    suspend fun deleteAndRedo(id: Long): Long = changing {
         val receipt = dao.getById(id)?.toDomain() ?: error("El comprobante ya no existe.")
         check(!receipt.isDraft) { "Un borrador se edita directamente." }
         val number = checkNotNull(receipt.number)
         dao.deleteReceipt(id)
+        syncDao.markPending(number)
         saveDraft(
             Receipt(
                 dateTime = receipt.dateTime,
@@ -177,13 +186,49 @@ class ReceiptRepository(
     }
 
     private suspend fun changeStatus(id: Long, status: PaymentStatus, guard: (Receipt) -> Unit) {
-        db.withTransaction {
+        changing {
             val receipt = dao.getById(id)?.toDomain() ?: error("El comprobante ya no existe.")
             check(!receipt.isDraft) { "Primero debes emitir el comprobante." }
             guard(receipt)
             val now = clock()
             dao.updateReceipt(receipt.copy(status = status, statusChangedAt = now, updatedAt = now).toEntity())
+            syncDao.markPending(checkNotNull(receipt.number))
         }
+    }
+
+    /**
+     * Agrega comprobantes recuperados de un respaldo, con sus números originales. Los que ya están
+     * en el teléfono se omiten; si un número pertenece a otro comprobante, no se importa nada.
+     */
+    suspend fun import(backups: List<Receipt>): Int = changing {
+        val missing = backups.filter { backup ->
+            val existing = dao.getByNumber(checkNotNull(backup.number))?.receipt
+            check(existing == null || existing.issuedAt == backup.issuedAt) {
+                "Esta app ya tiene otro comprobante con el N.º ${ReceiptNumber.format(backup.number)}. " +
+                    "Para no mezclarlos, no se importó nada."
+            }
+            existing == null
+        }
+        missing.sortedBy { it.updatedAt }.forEach { receipt ->
+            val id = dao.insertReceipt(receipt.copy(id = 0).toEntity())
+            dao.insertItems(receipt.itemEntities(id))
+            dao.insertPayments(receipt.paymentEntities(id))
+            catalog.remember(receipt)
+            syncDao.markPending(checkNotNull(receipt.number))
+        }
+        missing.size
+    }
+
+    /** Hace que el próximo comprobante use al menos el número siguiente a [last]. Nunca retrocede. */
+    suspend fun raiseNumberingTo(last: Int) = db.withTransaction {
+        if (last > currentCounter()) dao.setCounter(CounterEntity(COUNTER_NAME, last))
+    }
+
+    /** Transacción que modifica comprobantes emitidos; avisa solo si terminó bien. */
+    private suspend fun <T> changing(block: suspend () -> T): T {
+        val result = db.withTransaction { block() }
+        onIssuedChanged()
+        return result
     }
 
     private suspend fun currentCounter(): Int {
@@ -193,7 +238,7 @@ class ReceiptRepository(
         return maxOf(counter, max)
     }
 
-    private companion object {
+    companion object {
         const val COUNTER_NAME = "receipt_number"
     }
 }

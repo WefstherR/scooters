@@ -73,7 +73,7 @@ import kotlinx.coroutines.delay
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SettingsScreen(container: AppContainer, onBack: () -> Unit) {
+fun SettingsScreen(container: AppContainer, onBack: () -> Unit, onOpenData: () -> Unit = {}) {
     val vm: SettingsViewModel = viewModel(
         factory = viewModelFactory { initializer { SettingsViewModel(container.seller, container.logos) } },
     )
@@ -170,6 +170,14 @@ fun SettingsScreen(container: AppContainer, onBack: () -> Unit) {
                 }
 
                 BrandingSection(state, vm, container.exporter)
+
+                SectionCard("Copia y traslado") {
+                    Text(
+                        "Copia automática en Google Sheets, traer datos de la app anterior y numeración.",
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                    OutlinedButton(onClick = onOpenData) { Text("Configurar") }
+                }
 
                 SectionCard("Apariencia del comprobante") {
                     Text("Color de acento", style = MaterialTheme.typography.bodyMedium)

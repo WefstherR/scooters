@@ -20,6 +20,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Search
@@ -81,9 +82,11 @@ fun HomeScreen(
     onNewReceipt: () -> Unit,
     onOpenReceipt: (Receipt) -> Unit,
     onOpenSettings: () -> Unit,
+    onOpenCatalog: () -> Unit = {},
+    onOpenData: () -> Unit = {},
 ) {
     val vm: HomeViewModel = viewModel(
-        factory = viewModelFactory { initializer { HomeViewModel(container.receipts, container.seller) } },
+        factory = viewModelFactory { initializer { HomeViewModel(container.receipts, container.seller, container.sync) } },
     )
     val state by vm.state.collectAsStateWithLifecycle()
     val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
@@ -94,6 +97,9 @@ fun HomeScreen(
             TopAppBar(
                 title = { Text("Recibos") },
                 actions = {
+                    IconButton(onClick = onOpenCatalog) {
+                        Icon(Icons.AutoMirrored.Filled.List, contentDescription = "Productos y clientes")
+                    }
                     IconButton(onClick = onOpenSettings) {
                         Icon(Icons.Default.Settings, contentDescription = "Configuración del vendedor")
                     }
@@ -119,6 +125,9 @@ fun HomeScreen(
             ) {
                 if (!state.sellerConfigured) {
                     item(key = "setup") { SetupBanner(onOpenSettings) }
+                }
+                state.syncError?.let { error ->
+                    item(key = "sync") { SyncBanner(error, onOpenData) }
                 }
                 item(key = "summary") { SummaryCard(state.summary, state.filter.date) }
                 item(key = "search") {
@@ -176,6 +185,16 @@ private fun SetupBanner(onOpenSettings: () -> Unit) {
                 )
             }
             Icon(Icons.Default.Settings, contentDescription = null)
+        }
+    }
+}
+
+@Composable
+private fun SyncBanner(error: String, onOpen: () -> Unit) {
+    Card(onClick = onOpen, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)) {
+        Column(Modifier.padding(16.dp)) {
+            Text("La copia en Google Sheets está detenida", style = MaterialTheme.typography.titleSmall)
+            Text(error, style = MaterialTheme.typography.bodySmall)
         }
     }
 }

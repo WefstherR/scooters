@@ -2,6 +2,7 @@ package cl.recibos.app.ui.editor
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import cl.recibos.app.data.repository.CatalogRepository
 import cl.recibos.app.data.repository.ReceiptRepository
 import cl.recibos.app.data.repository.SellerRepository
 import cl.recibos.app.domain.model.ClientInfo
@@ -10,15 +11,19 @@ import cl.recibos.app.domain.model.PaymentPart
 import cl.recibos.app.domain.model.PaymentStatus
 import cl.recibos.app.domain.model.Receipt
 import cl.recibos.app.domain.model.ReceiptItem
+import cl.recibos.app.domain.model.SavedClient
+import cl.recibos.app.domain.model.SavedProduct
 import cl.recibos.app.domain.util.Clp
 import cl.recibos.app.domain.util.ReceiptValidator
 import cl.recibos.app.domain.util.Rut
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.receiveAsFlow
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.time.LocalDate
@@ -115,7 +120,13 @@ class EditorViewModel(
     private val receipts: ReceiptRepository,
     private val seller: SellerRepository,
     private val receiptId: Long,
+    catalog: CatalogRepository,
 ) : ViewModel() {
+
+    val products: StateFlow<List<SavedProduct>> =
+        catalog.products.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    val clients: StateFlow<List<SavedClient>> =
+        catalog.clients.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     private val _state = MutableStateFlow(EditorUiState())
     val state: StateFlow<EditorUiState> = _state.asStateFlow()
@@ -183,6 +194,20 @@ class EditorViewModel(
 
     fun updateItem(key: Long, transform: (ItemForm) -> ItemForm) = _state.update { s ->
         s.copy(items = s.items.map { if (it.key == key) transform(it) else it })
+    }
+
+    /** Rellena la fila con un producto guardado; conserva la cantidad. */
+    fun useProduct(key: Long, product: SavedProduct) = updateItem(key) {
+        it.copy(
+            name = product.name,
+            description = product.description,
+            sku = product.sku,
+            unitPrice = product.unitPrice.takeIf { price -> price > 0 }?.toString().orEmpty(),
+        )
+    }
+
+    fun useClient(client: SavedClient) = _state.update {
+        with(client.info) { it.copy(clientName = name, clientRut = rut, clientPhone = phone, clientEmail = email) }
     }
 
     fun addItem() = _state.update { it.copy(items = it.items + ItemForm(key = nextKey++)) }

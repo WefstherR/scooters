@@ -4,7 +4,8 @@ App nativa para Android que permite a un vendedor particular registrar una venta
 **recibo de pago no tributario** en PDF o imagen (PNG) y compartirlo por WhatsApp, correo u otras apps.
 
 > Este recibo **no es una boleta ni una factura** y no reemplaza documentos tributarios obligatorios.
-> La app no se conecta al SII, no procesa pagos y no necesita internet.
+> La app no se conecta al SII ni procesa pagos. Emitir y compartir funciona sin internet; solo la copia
+> opcional en Google Sheets lo usa.
 
 ## Funciones del MVP
 
@@ -18,6 +19,8 @@ App nativa para Android que permite a un vendedor particular registrar una venta
 | Tu web y QR | Hoja final del PDF y franja al final del PNG con tu marca, texto de invitación, web y código QR. Todo se edita en Configuración o se desactiva; el QR se genera en el teléfono, sin internet |
 | Entrega | Descargar PDF/PNG en `Descargas/Recibos`, compartir por WhatsApp, correo o Android Sharesheet. Nada se envía solo |
 | Historial | Volver a exportar sin duplicar, duplicar como nuevo, anular conservando el número, **borrar y rehacer con el mismo número**, editar borradores, marcar pendiente como pagado |
+| Guardados | Productos y clientes se guardan solos al emitir y se completan con un toque (sugerencias al escribir o «Elegir guardado»). Se corrigen o borran en «Productos y clientes» |
+| Copia en Google Sheets | Cada comprobante emitido, cobrado, anulado o rehecho se actualiza solo en una hoja de tu cuenta. Sirve también para recuperar todo en otro teléfono |
 | Vendedor | Nombre comercial, logo, teléfono, correo, mensaje de agradecimiento y apariencia. Cada recibo emitido guarda una copia de estos datos |
 
 **Flujo principal:** Inicio → Nuevo comprobante → Completar datos → Vista previa → Confirmar y emitir → Descargar o compartir.
@@ -43,9 +46,10 @@ App nativa para Android que permite a un vendedor particular registrar una venta
 
 ## Tecnología
 
-Kotlin · Jetpack Compose + Material 3 · MVVM · Room · DataStore · `PdfDocument` · FileProvider · MediaStore · ZXing (QR).
+Kotlin · Jetpack Compose + Material 3 · MVVM · Room · DataStore · `PdfDocument` · FileProvider · MediaStore · WorkManager · ZXing (QR).
 Tipografías de la hoja de marca: Manrope e Inter (licencia OFL, en `app/src/main/assets/licenses`).
-Android 10 (API 29) o superior. **Sin permisos peligrosos ni permiso de internet.**
+Android 10 (API 29) o superior. Único permiso declarado por la app: internet, para la copia en Google Sheets. WorkManager
+(envío en segundo plano) agrega los suyos, ninguno de ellos peligroso.
 
 ```
 app/src/main/java/cl/recibos/app/
@@ -54,19 +58,58 @@ app/src/main/java/cl/recibos/app/
 │   └── util/
 ├── data/
 │   ├── local/         Room: entidades, DAO, base de datos, mapeadores
-│   └── repository/    ReceiptRepository (numeración, emisión, anulación), SellerRepository (DataStore), filtros
+│   ├── repository/    ReceiptRepository (numeración, emisión, anulación), CatalogRepository (guardados), SellerRepository (DataStore), filtros
+│   ├── sync/          Copia en Google Sheets: cliente, respaldo en JSON, envío en segundo plano
+│   └── legacy/        Traslado desde la app anterior
 ├── export/            ReceiptRenderer (diseño único), BrandSheet (web y QR), QrCode, ReceiptExporter (PDF/PNG/Descargas), ShareIntents, LogoStorage
 ├── ui/                Pantallas Compose + ViewModels
 │   ├── home/          Inicio e historial
 │   ├── editor/        Formulario del comprobante
 │   ├── receipt/       Vista previa, emisión, descarga y compartir
 │   ├── settings/      Datos del vendedor
+│   ├── catalog/       Productos y clientes guardados
+│   ├── data/          Copia en Google Sheets, traslado y numeración
 │   ├── components/    Componentes reutilizables
 │   └── theme/
 ├── AppNavHost (ui/)   Navegación
 ├── RecibosApp.kt      Contenedor de dependencias
 └── MainActivity.kt
 ```
+
+## Copia automática en Google Sheets
+
+Se configura una vez en **Configuración → Copia y traslado**, donde están los pasos. En resumen:
+
+1. Crea una hoja en [sheets.new](https://sheets.new) con tu cuenta.
+2. En la app toca **Enviarme el código** y ábrelo en el computador. Ya incluye tu clave.
+3. En la hoja: **Extensiones → Apps Script**, pega el código y guarda.
+4. **Implementar → Nueva implementación → Aplicación web**, ejecutar como **Yo**, acceso **Cualquier persona**.
+5. Autoriza, copia la URL que termina en `/exec`, pégala en la app y toca **Conectar**.
+
+Cómo funciona:
+
+- Los datos van directo del teléfono a tu hoja, sin servidores intermedios. «Cualquier persona» permite que la app llegue
+  sin iniciar sesión, pero el código rechaza todo pedido sin tu clave. **No compartas la URL junto con la clave.**
+- Sin internet, los cambios quedan en cola y se envían cuando vuelve. Repetir un envío no duplica filas.
+- La pestaña «Comprobantes» se puede filtrar y admite columnas propias a la derecha. Lo que edites en las columnas de la app
+  se sobrescribe si ese comprobante cambia, y nunca vuelve al teléfono. «Respaldo» (oculta) sirve para recuperar; no la edites.
+- Solo un teléfono escribe a la vez. En otro teléfono, conecta la misma URL y clave (está en el código de la hoja) y la app
+  ofrecerá recuperar los comprobantes. No se copian borradores, logos ni los datos del vendedor.
+
+## Traer los datos de la app anterior (1.1.0 o menor)
+
+Desde la 1.2.0 la app usa otro identificador (`cl.veltri.recibos`): se instala **junto a** la antigua, no encima.
+**No desinstales la antigua hasta comprobar que todo quedó en la nueva.**
+
+1. Instala la nueva y no emitas nada todavía.
+2. Activa la *depuración USB* en el teléfono, conéctalo a un computador con
+   [Platform Tools](https://developer.android.com/tools/releases/platform-tools) y ejecuta:
+   ```
+   adb shell "am force-stop cl.recibos.app; run-as cl.recibos.app tar cf - databases files > /sdcard/Download/recibos-anterior.tar"
+   ```
+   Solo lee la app antigua: no borra ni cambia nada.
+3. En la nueva: **Configuración → Copia y traslado → Elegir archivo** → `recibos-anterior.tar`.
+4. Compara cantidad, totales y el último número. Borra el `.tar` de Descargas: contiene datos de tus clientes.
 
 ## Compilar e instalar
 
@@ -96,7 +139,7 @@ Cada push ejecuta el flujo **Android** (`.github/workflows/android.yml`): corre 
 y lo deja descargable en la pestaña **Actions → (última ejecución) → Artifacts → recibos-debug-apk**.
 También publica muestras de comprobantes generados (`muestras-comprobantes`).
 
-### APK de release (más liviano, firmado)
+### Tu llave de firma (para actualizar siempre sin perder datos)
 
 1. Crea una llave una sola vez:
    `keytool -genkey -v -keystore recibos.jks -keyalg RSA -keysize 2048 -validity 10000 -alias recibos`
@@ -107,14 +150,15 @@ También publica muestras de comprobantes generados (`muestras-comprobantes`).
    keyAlias=recibos
    keyPassword=tu_clave
    ```
-3. `./gradlew assembleRelease` → `app/build/outputs/apk/release/app-release.apk` (reducido con R8).
+3. Con ese archivo presente, tanto `assembleDebug` como `assembleRelease` firman con tu llave. Guarda `recibos.jks` y
+   `keystore.properties` en un lugar privado y seguro: sin ellos no se puede actualizar la app instalada.
+4. `./gradlew assembleRelease` → `app/build/outputs/apk/release/app-release.apk` (reducido con R8).
 
 ### Actualizar sin perder datos
 
-Android solo instala una versión nueva encima de la anterior si ambas tienen la **misma firma**. Los APK de prueba
-(`app-debug.apk`) se firman con una llave que cada computador crea por su cuenta, así que uno compilado en GitHub y otro
-en tu computador no se reemplazan entre sí: el teléfono rechaza la instalación, y **desinstalar borra los comprobantes**.
-Para uso diario, compila siempre en el mismo computador o usa un APK de release con tu propia llave.
+Android solo instala una versión nueva encima de la anterior si ambas tienen la **misma firma**. Sin `keystore.properties`,
+los APK se firman con una llave de prueba distinta en cada computador (también los de GitHub): el teléfono los rechaza como
+actualización, y **desinstalar borra los comprobantes**. Para uso diario instala solo APK firmados con tu llave.
 
 ## Pruebas
 
@@ -132,12 +176,19 @@ Para uso diario, compila siempre en el mismo computador o usa un APK de release 
 - `ReceiptExportTest`: textos largos en una sola hoja, lectura real del QR, paginación A5 sin cortar filas, PNG de alta resolución y re-exportación sin duplicados.
   Deja muestras visuales en `app/build/receipt-samples/`.
 
-`app/src/androidTest` contiene `ReceiptPdfInstrumentedTest`, que genera PDFs reales y los vuelve a abrir para
+- `SyncRepositoryTest`: envío, cambios, borrado, recuperación en otro teléfono y errores, contra un servidor que imita a Google.
+- `LegacyImporterTest`: traslado desde las versiones 1, 2 y 3 de la base de datos. `CatalogRepositoryTest`: productos y clientes guardados.
+- `app/src/test/sheets/google-sheets.test.js`: ejecuta el código de la hoja con los pedidos reales de la app
+  (`node --test app/src/test/sheets/google-sheets.test.js`, después de las pruebas anteriores).
+
+`app/src/androidTest` corre en un teléfono o emulador: `LegacyImportInstrumentedTest` (lee el archivo que genera `run-as … tar`),
+`CatalogInstrumentedTest` (editar un guardado) y `ReceiptPdfInstrumentedTest`, que genera PDFs reales y los vuelve a abrir para
 comprobar tamaño A5 y paginación. Usa el motor PDF nativo de Android, por eso corre en un teléfono o emulador:
 `./gradlew connectedDebugAndroidTest` (en GitHub Actions corre automáticamente en un emulador).
 
 ## Almacenamiento y privacidad
 
+- Copia en Google Sheets: apagada hasta que la conectas. Envía los comprobantes completos, incluidos nombre, RUT, teléfono y correo del cliente.
 - Comprobantes: base de datos local Room (`recibos.db`). Datos del vendedor: DataStore.
 - Logo: copia reducida en el almacenamiento privado de la app.
 - Archivos para compartir: caché privada (`cache/exports`), expuesta temporalmente solo mediante FileProvider.
@@ -145,5 +196,5 @@ comprobar tamaño A5 y paginación. Usa el motor PDF nativo de Android, por eso 
 
 ## Próximas mejoras sugeridas
 
-Respaldo/exportación de la base de datos, plantillas de productos frecuentes, reporte mensual en CSV,
+Reporte mensual en la hoja de Google,
 textos en `strings.xml` para traducir la app.

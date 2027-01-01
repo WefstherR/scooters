@@ -7,6 +7,7 @@ import cl.recibos.app.data.repository.PeriodUnit
 import cl.recibos.app.data.repository.ReceiptFilter
 import cl.recibos.app.data.repository.ReceiptRepository
 import cl.recibos.app.data.repository.SellerRepository
+import cl.recibos.app.data.sync.SyncRepository
 import cl.recibos.app.domain.model.PaymentMethod
 import cl.recibos.app.domain.model.PaymentStatus
 import cl.recibos.app.domain.model.Receipt
@@ -53,6 +54,7 @@ data class HomeUiState(
     val issued: List<Receipt> = emptyList(),
     val summary: HomeSummary = HomeSummary(),
     val sellerConfigured: Boolean = true,
+    val syncError: String? = null,
 ) {
     val hasFilters: Boolean get() = filter.query.isNotBlank() || filter.date != DateFilter.All || filter.method != null
     val isEmpty: Boolean get() = drafts.isEmpty() && issued.isEmpty()
@@ -62,6 +64,7 @@ data class HomeUiState(
 class HomeViewModel(
     receipts: ReceiptRepository,
     seller: SellerRepository,
+    sync: SyncRepository,
     private val today: () -> LocalDate = LocalDate::now,
 ) : ViewModel() {
 
@@ -71,13 +74,14 @@ class HomeViewModel(
         .debounce { if (it.query.isEmpty()) 0 else 200 }
         .flatMapLatest { f -> receipts.observe(f).map { f to it } }
 
-    val state: StateFlow<HomeUiState> = combine(filter, results, seller.profile) { current, (applied, list), profile ->
+    val state: StateFlow<HomeUiState> = combine(filter, results, seller.profile, sync.status) { current, (applied, list), profile, syncStatus ->
         HomeUiState(
             filter = current,
             drafts = list.filter { it.isDraft },
             issued = list.filter { !it.isDraft },
             summary = HomeSummary.of(list, applied.method),
             sellerConfigured = profile.isConfigured,
+            syncError = syncStatus.config.lastError?.takeIf { syncStatus.config.isConnected },
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), HomeUiState())
 

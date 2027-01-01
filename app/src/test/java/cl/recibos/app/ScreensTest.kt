@@ -5,6 +5,7 @@ import android.graphics.Canvas
 import androidx.activity.compose.setContent
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -19,6 +20,9 @@ import cl.recibos.app.domain.model.PaymentPart
 import cl.recibos.app.domain.model.Receipt
 import cl.recibos.app.domain.model.ReceiptItem
 import cl.recibos.app.domain.model.SellerProfile
+import cl.recibos.app.ui.catalog.CatalogScreen
+import cl.recibos.app.ui.data.DataScreen
+import cl.recibos.app.ui.data.sheetCode
 import cl.recibos.app.ui.editor.EditorScreen
 import cl.recibos.app.ui.home.HomeScreen
 import cl.recibos.app.ui.settings.SettingsScreen
@@ -36,7 +40,7 @@ import java.time.LocalDateTime
 
 /** Usa las pantallas principales con datos reales y deja capturas en app/build/screens. */
 @RunWith(AndroidJUnit4::class)
-@Config(sdk = [34], qualifiers = "w400dp-h1700dp-xhdpi")
+@Config(sdk = [34], qualifiers = "w400dp-h1900dp-xhdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class ScreensTest {
 
@@ -87,6 +91,38 @@ class ScreensTest {
         rule.onNodeWithText("SKU (opcional)").performTextInput("VLT-EM4")
         rule.onNodeWithText("VLT-EM4").assertIsDisplayed()
         capture("formulario")
+    }
+
+    @Test fun `un producto guardado se completa con un toque`() {
+        runBlocking { issue("Scooter Eléctrico E5MAX", LocalDateTime.now()) }
+        show { EditorScreen(container, receiptId = 0L, onBack = {}, onPreview = {}, onOpenSettings = {}) }
+        waitForText("Elegir guardado")
+        rule.onNodeWithText("Nombre del producto").performTextInput("electrico e5")
+        waitForText("Scooter Eléctrico E5MAX")
+        capture("formulario-sugerencia")
+        rule.onNodeWithText("Scooter Eléctrico E5MAX").performClick()
+        waitForText("240.000")
+        rule.onNodeWithText("Scooter Eléctrico E5MAX").assertIsDisplayed()
+    }
+
+    @Test fun `lo emitido queda en la lista de guardados`() {
+        runBlocking { issue("Scooter Eléctrico E5MAX", LocalDateTime.now()) }
+        show { CatalogScreen(container, onBack = {}) }
+        waitForText("Scooter Eléctrico E5MAX")
+        rule.onNodeWithText("$240.000").assertIsDisplayed()
+        capture("guardados")
+    }
+
+    @Test fun `la conexion con la hoja explica los pasos y revisa la direccion`() {
+        show { DataScreen(container, onBack = {}) }
+        waitForText("Enviarme el código")
+        capture("copia")
+        rule.onNodeWithText("Conectar").assertIsNotEnabled()
+        rule.onNodeWithText("URL de la aplicación web").performTextInput("https://script.google.com/macros/s/AKfy/dev")
+        waitForText("Esa es la dirección de prueba (/dev). Copia la que termina en /exec.")
+        val key = runBlocking { container.sync.config().key }
+        val code = rule.activity.sheetCode(key)
+        assertEquals(true, code.contains("const CLAVE = '$key';") && "__CLAVE__" !in code)
     }
 
     private suspend fun issue(product: String, date: LocalDateTime) {

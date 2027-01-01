@@ -2,9 +2,11 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <!--
-      Sin permisos: la app no usa internet, guarda en Descargas mediante MediaStore
-      (Android 10+) y elige el logo con el selector de fotos del sistema.
+      Internet se usa solo para la copia opcional en la hoja de Google del usuario; emitir y
+      compartir funciona sin conexión. Descargas usa MediaStore (Android 10+) y el logo, el
+      selector de fotos del sistema: ninguno necesita permisos.
     -->
+    <uses-permission android:name="android.permission.INTERNET" />
 
     <queries>
         <!-- Para detectar WhatsApp y abrirlo directamente al compartir. -->

@@ -18,11 +18,13 @@ android {
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "cl.recibos.app"
+        // Hasta la 1.1.0 fue "cl.recibos.app", firmada con llaves de prueba que ya no existen. Con un
+        // identificador propio, esta versión convive con la antigua e importa sus datos (ver README).
+        applicationId = "cl.veltri.recibos"
         minSdk = 29
         targetSdk = 35
-        versionCode = 2
-        versionName = "1.1.0"
+        versionCode = 3
+        versionName = "1.2.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables { useSupportLibrary = true }
     }
@@ -39,6 +41,10 @@ android {
     }
 
     buildTypes {
+        debug {
+            // Con tu llave, los APK de prueba también se actualizan entre sí sin perder datos.
+            if (keystoreProps.isNotEmpty()) signingConfig = signingConfigs.getByName("release")
+        }
         release {
             isMinifyEnabled = true
             isShrinkResources = true
@@ -88,6 +94,7 @@ dependencies {
     implementation(libs.androidx.datastore.preferences)
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.zxing.core)
+    implementation(libs.androidx.work.runtime)
     debugImplementation(libs.androidx.compose.ui.tooling)
 
     testImplementation(libs.junit)
@@ -101,4 +108,6 @@ dependencies {
     androidTestImplementation(libs.androidx.test.runner)
     androidTestImplementation(libs.androidx.test.core)
     androidTestImplementation(libs.androidx.test.ext.junit)
+    androidTestImplementation(platform(libs.androidx.compose.bom))
+    androidTestImplementation(libs.androidx.compose.ui.test.junit4)
 }

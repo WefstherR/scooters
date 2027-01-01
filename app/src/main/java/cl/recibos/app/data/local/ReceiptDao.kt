@@ -48,6 +48,14 @@ interface ReceiptDao {
     @Query("SELECT * FROM receipts WHERE id = :id")
     suspend fun getById(id: Long): ReceiptWithItems?
 
+    @Transaction
+    @Query("SELECT * FROM receipts WHERE number = :number")
+    suspend fun getByNumber(number: Int): ReceiptWithItems?
+
+    @Transaction
+    @Query("SELECT * FROM receipts ORDER BY id")
+    suspend fun getAll(): List<ReceiptWithItems>
+
     @Insert
     suspend fun insertReceipt(receipt: ReceiptEntity): Long
 

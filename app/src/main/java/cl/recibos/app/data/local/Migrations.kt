@@ -39,5 +39,41 @@ object Migrations {
         }
     }
 
-    val ALL = arrayOf(MIGRATION_1_2, MIGRATION_2_3)
+    /**
+     * v3 → v4: productos y clientes guardados (se llenan con lo ya emitido, usando el dato más
+     * reciente de cada uno) y cola de envío a Google Sheets.
+     */
+    val MIGRATION_3_4 = object : Migration(3, 4) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL(
+                "CREATE TABLE IF NOT EXISTS `saved_products` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                    "`name` TEXT NOT NULL, `description` TEXT NOT NULL, `sku` TEXT NOT NULL, " +
+                    "`unit_price` INTEGER NOT NULL, `updated_at` INTEGER NOT NULL)",
+            )
+            db.execSQL(
+                "CREATE TABLE IF NOT EXISTS `saved_clients` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                    "`name` TEXT NOT NULL, `phone` TEXT NOT NULL, `email` TEXT NOT NULL, `rut` TEXT NOT NULL, " +
+                    "`updated_at` INTEGER NOT NULL)",
+            )
+            db.execSQL(
+                "CREATE TABLE IF NOT EXISTS `sync_pending` (`number` INTEGER NOT NULL, `revision` INTEGER NOT NULL, " +
+                    "PRIMARY KEY(`number`))",
+            )
+            db.execSQL(
+                "INSERT INTO `saved_products` (`name`, `description`, `sku`, `unit_price`, `updated_at`) " +
+                    "SELECT i.`name`, i.`description`, i.`sku`, i.`unit_price`, MAX(r.`updated_at`) " +
+                    "FROM `receipt_items` i JOIN `receipts` r ON r.`id` = i.`receipt_id` " +
+                    "WHERE r.`is_draft` = 0 AND i.`name` != '' " +
+                    "GROUP BY CASE WHEN i.`sku` != '' THEN 's' || lower(i.`sku`) ELSE 'n' || lower(i.`name`) END",
+            )
+            db.execSQL(
+                "INSERT INTO `saved_clients` (`name`, `phone`, `email`, `rut`, `updated_at`) " +
+                    "SELECT `client_name`, `client_phone`, `client_email`, `client_rut`, MAX(`updated_at`) " +
+                    "FROM `receipts` WHERE `is_draft` = 0 AND `client_name` != '' " +
+                    "GROUP BY CASE WHEN `client_rut` != '' THEN 'r' || `client_rut` ELSE 'n' || lower(`client_name`) END",
+            )
+        }
+    }
+
+    val ALL = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
 }
