@@ -10,6 +10,7 @@ import cl.recibos.app.AppContainer
 import cl.recibos.app.ui.catalog.CatalogScreen
 import cl.recibos.app.ui.data.DataScreen
 import cl.recibos.app.ui.editor.EditorScreen
+import cl.recibos.app.ui.sync.SyncScreen
 import cl.recibos.app.ui.home.HomeScreen
 import cl.recibos.app.ui.receipt.ReceiptScreen
 import cl.recibos.app.ui.settings.SettingsScreen
@@ -19,6 +20,7 @@ object Routes {
     const val SETTINGS = "settings"
     const val CATALOG = "catalog"
     const val DATA = "data"
+    const val SYNC = "sync"
     const val EDITOR = "editor?id={id}"
     const val RECEIPT = "receipt/{id}?issued={issued}"
 
@@ -42,7 +44,7 @@ fun AppNavHost(container: AppContainer) {
                 },
                 onOpenSettings = { nav.navigate(Routes.SETTINGS) },
                 onOpenCatalog = { nav.navigate(Routes.CATALOG) },
-                onOpenData = { nav.navigate(Routes.DATA) },
+                onOpenSync = { nav.navigate(Routes.SYNC) },
             )
         }
         composable(
@@ -84,6 +86,7 @@ fun AppNavHost(container: AppContainer) {
             )
         }
         composable(Routes.CATALOG) { CatalogScreen(container, onBack = { nav.popBackStack() }) }
+        composable(Routes.SYNC) { SyncScreen(container, onBack = { nav.popBackStack() }) }
         composable(Routes.DATA) { DataScreen(container, onBack = { nav.popBackStack() }) }
     }
 }

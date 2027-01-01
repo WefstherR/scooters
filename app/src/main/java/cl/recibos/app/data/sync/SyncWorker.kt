@@ -12,11 +12,11 @@ import androidx.work.WorkerParameters
 import cl.recibos.app.RecibosApp
 import java.util.concurrent.TimeUnit
 
-/** Envía la copia en segundo plano cuando hay internet, aunque la app esté cerrada. */
+/** Sincroniza en segundo plano cuando hay internet, aunque la app esté cerrada. */
 class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
 
     override suspend fun doWork(): Result = try {
-        (applicationContext as RecibosApp).container.sync.push()
+        (applicationContext as RecibosApp).container.sync.sync()
         Result.success()
     } catch (e: SyncException) {
         if (e.retryable) Result.retry() else Result.failure()
@@ -30,7 +30,7 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
                 .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
                 .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS)
                 .build()
-            // Reemplazar es seguro: lo que no alcanzó a confirmarse sigue pendiente y se reenvía.
+            // Reemplazar es seguro: lo que no alcanzó a confirmarse se vuelve a comparar y enviar.
             WorkManager.getInstance(context).enqueueUniqueWork(NAME, ExistingWorkPolicy.REPLACE, request)
         }
     }

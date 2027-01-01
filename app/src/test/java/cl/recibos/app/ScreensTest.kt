@@ -5,7 +5,6 @@ import android.graphics.Canvas
 import androidx.activity.compose.setContent
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -15,6 +14,7 @@ import androidx.compose.ui.test.performTextReplacement
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import cl.recibos.app.data.repository.DateFilter
 import cl.recibos.app.data.repository.PeriodUnit
+import cl.recibos.app.data.sync.SyncSettings
 import cl.recibos.app.domain.model.PaymentMethod
 import cl.recibos.app.domain.model.PaymentPart
 import cl.recibos.app.domain.model.Receipt
@@ -22,10 +22,10 @@ import cl.recibos.app.domain.model.ReceiptItem
 import cl.recibos.app.domain.model.SellerProfile
 import cl.recibos.app.ui.catalog.CatalogScreen
 import cl.recibos.app.ui.data.DataScreen
-import cl.recibos.app.ui.data.sheetCode
 import cl.recibos.app.ui.editor.EditorScreen
 import cl.recibos.app.ui.home.HomeScreen
 import cl.recibos.app.ui.settings.SettingsScreen
+import cl.recibos.app.ui.sync.SyncScreen
 import cl.recibos.app.ui.theme.RecibosTheme
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -113,16 +113,29 @@ class ScreensTest {
         capture("guardados")
     }
 
-    @Test fun `la conexion con la hoja explica los pasos y revisa la direccion`() {
+    @Test fun `el menu de Google muestra como conectar y el estado`() {
+        show { SyncScreen(container, onBack = {}) }
+        waitForText("Conectar con Google")
+        capture("google-conectar")
+        runBlocking {
+            val settings = SyncSettings(container.appContext.sellerDataStore)
+            settings.connect("tienda@ejemplo.cl")
+            settings.recordSuccess("https://docs.google.com/spreadsheets/d/1/edit", System.currentTimeMillis(), 0, null)
+        }
+        waitForText("✓ Todo sincronizado")
+        capture("google-conectado")
+        rule.onNodeWithText("Abrir la hoja").assertIsDisplayed()
+        runBlocking { container.sync.disconnect() }
+        waitForText("Conectar con Google")
+    }
+
+    @Test fun `el traslado esta en su propia pantalla`() {
         show { DataScreen(container, onBack = {}) }
-        waitForText("Enviarme el código")
-        capture("copia")
-        rule.onNodeWithText("Conectar").assertIsNotEnabled()
-        rule.onNodeWithText("URL de la aplicación web").performTextInput("https://script.google.com/macros/s/AKfy/dev")
-        waitForText("Esa es la dirección de prueba (/dev). Copia la que termina en /exec.")
-        val key = runBlocking { container.sync.config().key }
-        val code = rule.activity.sheetCode(key)
-        assertEquals(true, code.contains("const CLAVE = '$key';") && "__CLAVE__" !in code)
+        waitForText("Elegir archivo")
+        rule.onNodeWithText("Continuar desde").performTextInput("25")
+        rule.onNodeWithText("Aplicar").performClick()
+        waitForText("Próximo comprobante: N.º 0025")
+        capture("traslado")
     }
 
     private suspend fun issue(product: String, date: LocalDateTime) {

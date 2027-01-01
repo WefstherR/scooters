@@ -7,8 +7,8 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import cl.recibos.app.data.local.AppDatabase
 import cl.recibos.app.data.repository.CatalogRepository
 import cl.recibos.app.data.repository.ReceiptRepository
-import cl.recibos.app.data.sync.ConnectResult
-import cl.recibos.app.data.sync.SheetClient
+import cl.recibos.app.data.repository.SellerRepository
+import cl.recibos.app.data.sync.GoogleTokens
 import cl.recibos.app.data.sync.SyncException
 import cl.recibos.app.data.sync.SyncRepository
 import cl.recibos.app.data.sync.SyncSettings
@@ -19,14 +19,16 @@ import cl.recibos.app.domain.model.PaymentPart
 import cl.recibos.app.domain.model.PaymentStatus
 import cl.recibos.app.domain.model.Receipt
 import cl.recibos.app.domain.model.ReceiptItem
-import cl.recibos.app.domain.model.SellerSnapshot
+import cl.recibos.app.domain.model.SellerProfile
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.json.JSONArray
+import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
@@ -36,7 +38,6 @@ import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
 import java.io.File
-import java.net.URL
 import java.time.LocalDateTime
 
 @RunWith(AndroidJUnit4::class)
@@ -45,27 +46,38 @@ class SyncRepositoryTest {
 
     @get:Rule val folder = TemporaryFolder()
     private val context: Context = ApplicationProvider.getApplicationContext()
-    private val server = FakeSheetServer(KEY)
+    private val google = FakeGoogle()
     private val phones = mutableListOf<Phone>()
-    private val phone by lazy { Phone() }
+    private var now = 1_800_000_000_000
 
-    /** Un teléfono con su propia base de datos y configuración. */
-    private inner class Phone {
+    /** Un teléfono con su propia base de datos y configuración, y un reloj común que siempre avanza. */
+    private inner class Phone(name: String = "") : GoogleTokens {
         val db = AppDatabase.inMemory(context)
         var scheduled = 0
-        val receipts: ReceiptRepository = ReceiptRepository(db, onIssuedChanged = { sync.onReceiptsChanged() })
-        val catalog = CatalogRepository(db)
-        private val file = File(folder.root, "sync${phones.size}.preferences_pb")
+        var token = "token"
+        private val file = File(folder.root, "telefono${phones.size}.preferences_pb")
+        private val store = PreferenceDataStoreFactory.create { file }
+        val seller = SellerRepository(store)
+        val receipts: ReceiptRepository = ReceiptRepository(db, clock = { ++now }, onIssuedChanged = { sync.onReceiptsChanged() })
         val sync: SyncRepository = SyncRepository(
-            db, SyncSettings(PreferenceDataStoreFactory.create { file }), receipts, schedule = { scheduled++ },
-            clientFor = { object : SheetClient(it) { override fun isTrusted(url: URL) = url.host == "localhost" } },
+            db, SyncSettings(store), receipts, seller, this, CoroutineScope(Dispatchers.IO),
+            schedule = { scheduled++ }, hosts = google.hosts, clock = { ++now },
         )
 
-        init { phones += this }
+        init {
+            phones += this
+            if (name.isNotEmpty()) runBlocking { seller.save(SellerProfile(name = name, branding = Branding("VELTRI", "", "www.veltri.cl", "Mira más"))) }
+        }
+
+        override suspend fun token(account: String): String = token.also { assertEquals("tienda@ejemplo.cl", account) }
+        override suspend fun invalidate(token: String) { this.token = "token" }
+
+        suspend fun status() = sync.status.first()
+        suspend fun clients() = receipts.issued().sortedBy { it.number }.map { it.number to it.client.name }
 
         suspend fun issue(client: String = "Ana Pérez", status: PaymentStatus = PaymentStatus.PAID): Receipt {
             val draft = Receipt(
-                dateTime = LocalDateTime.of(2026, 12, 30, 18, 5),
+                dateTime = LocalDateTime.of(2026, 12, 30, 18, 0),
                 status = status,
                 client = ClientInfo(client, "+56 9 1234 5678", "ana@correo.cl", "12.345.678-5"),
                 items = listOf(
@@ -75,132 +87,200 @@ class SyncRepositoryTest {
                 discount = 10_000,
                 payments = listOf(PaymentPart(PaymentMethod.TRANSFER, 230_000, "OP-9"), PaymentPart(PaymentMethod.CASH, 200_000)),
             )
-            return receipts.issue(receipts.saveDraft(draft), SellerSnapshot("VELTRI", branding = Branding("VELTRI", "", "www.veltri.cl", "Mira más")))
+            return receipts.issue(receipts.saveDraft(draft), seller.current().toSnapshot())
         }
     }
 
     @After fun tearDown() {
         phones.forEach { it.db.close() }
-        server.close()
+        google.close()
     }
 
-    @Test fun `al conectar envia lo emitido y luego solo los cambios`() = runBlocking {
-        val first = phone.issue()
+    @Test fun `al conectar crea la hoja con todo lo emitido`() = runBlocking {
+        val phone = Phone("Tienda")
+        phone.issue()
         phone.issue("Luis", PaymentStatus.PENDING)
-        assertEquals("Sin hoja conectada no se programa nada", 0, phone.scheduled)
+        assertEquals("Sin cuenta no se programa nada", 0, phone.scheduled)
 
-        assertEquals(ConnectResult.Connected, phone.sync.connect(server.url, KEY))
-        assertEquals(1, phone.scheduled)
-        phone.sync.push()
-        assertEquals(listOf(1, 2), server.rows.keys.toList())
-        assertEquals(0, phone.sync.status.first().pending)
-        assertNotNull(phone.sync.status.first().config.lastSyncAt)
-        savePayload("guardar")
+        assertEquals(0, phone.sync.connect("token"))
+        assertEquals("tienda@ejemplo.cl", phone.status().account)
+        assertEquals("https://docs.google.com/spreadsheets/d/hoja1/edit", phone.status().sheetUrl)
+        assertEquals(setOf(1001, 1002), google.books.values.single().keys)
+        assertTrue(google.log.hidden)
 
-        phone.receipts.void(first.id)
-        assertEquals(2, phone.scheduled)
-        phone.sync.push()
-        val sent = server.requests.last().getJSONArray("guardar")
-        assertEquals(1, sent.length())
-        assertEquals("Anulado", sent.getJSONObject(0).getJSONObject("fila").getString("estado"))
+        val header = google.main.rows.getValue(0)
+        val row = google.main.rows.getValue(1)
+        fun cell(title: String) = row[header.entries.first { it.value == title }.key]
+        assertEquals("0001", cell("N.º"))
+        // 30-12-2026 a las 18:00 en el formato de fechas de las hojas de cálculo.
+        assertEquals(46386.75, (cell("Fecha") as Number).toDouble(), 1e-9)
+        assertEquals("+56 9 1234 5678", cell("Teléfono"))
+        assertEquals("Scooter \"E5\"; 2 × Casco", cell("Productos"))
+        assertEquals(3, cell("Unidades"))
+        assertEquals(430_000, cell("Total"))
+        assertEquals(230_000, cell("Transferencia"))
+        assertEquals(200_000, cell("Efectivo"))
+        assertEquals("OP-9", cell("N.º operación"))
+        assertEquals(listOf("Ana Pérez", "Luis"), google.main.column(3))
+        savePayloads()
     }
 
-    @Test fun `borrar y rehacer quita la fila y luego la repone`() = runBlocking {
+    @Test fun `solo envia cuando hay novedades`() = runBlocking {
+        val phone = Phone("Tienda")
         val receipt = phone.issue()
-        phone.sync.connect(server.url, KEY)
-        phone.sync.push()
-        val draft = phone.receipts.deleteAndRedo(receipt.id)
-        phone.sync.push()
-        assertTrue(server.rows.isEmpty())
-        phone.receipts.issue(draft, SellerSnapshot("VELTRI"))
-        phone.sync.push()
-        assertEquals(setOf(1), server.rows.keys)
+        phone.sync.connect("token")
+        assertFalse(phone.status().hasPending)
+        val size = google.log.rows.size
+        phone.sync.sync()
+        assertEquals(size, google.log.rows.size)
+
+        phone.receipts.void(receipt.id)
+        assertEquals(1, phone.scheduled)
+        assertTrue(phone.status().hasPending)
+        phone.sync.sync()
+        assertFalse(phone.status().hasPending)
+        assertEquals(size + 1, google.log.rows.size)
+        assertEquals(listOf("Anulado"), google.main.column(2))
     }
 
-    @Test fun `otro telefono recupera los comprobantes identicos y toma la hoja`() = runBlocking {
-        val originals = List(5) { phone.issue("Cliente $it") }
-        phone.receipts.void(originals[1].id)
-        phone.sync.connect(server.url, KEY)
-        phone.sync.push()
+    @Test fun `un telefono nuevo recibe todo al entrar con la misma cuenta`() = runBlocking {
+        val first = Phone("Tienda")
+        repeat(3) { first.issue("Cliente $it") }
+        first.sync.connect("token")
 
-        val other = Phone()
-        assertEquals(ConnectResult.HasBackup(5), other.sync.connect(server.url, KEY))
-        assertFalse(other.sync.status.first().config.isConnected)
-        assertEquals(5, other.sync.restoreAndConnect(server.url, KEY))
-        (1..5).forEach { number ->
-            assertEquals(phone.receipts.getByNumber(number)!!.copy(id = 0), other.receipts.getByNumber(number)!!.copy(id = 0))
+        val second = Phone()
+        assertEquals(3, second.sync.connect("token"))
+        assertEquals(1, google.books.size)
+        (1..3).forEach { assertEquals(first.receipts.getByNumber(it)!!.copy(id = 0), second.receipts.getByNumber(it)!!.copy(id = 0)) }
+        assertEquals(first.seller.current(), second.seller.current())
+        assertEquals(2, CatalogRepository(second.db).products.first().size)
+        assertEquals(4, second.receipts.nextNumber())
+    }
+
+    @Test fun `los cambios viajan en ambos sentidos`() = runBlocking {
+        val a = Phone("Tienda")
+        val b = Phone()
+        val one = a.issue("Uno", PaymentStatus.PENDING)
+        a.sync.connect("token")
+        b.sync.connect("token")
+
+        // B cobra el N.º 1 y emite el 2; A anula nada y solo sincroniza.
+        b.receipts.markAsPaid(b.receipts.getByNumber(1)!!.id)
+        b.issue("Dos")
+        b.sync.sync()
+        assertEquals(1, a.sync.sync())
+        assertEquals(PaymentStatus.PAID, a.receipts.get(one.id)!!.status)
+        assertEquals(listOf(1 to "Uno", 2 to "Dos"), a.clients())
+
+        // A borra y rehace el N.º 2.
+        val redo = a.receipts.deleteAndRedo(a.receipts.getByNumber(2)!!.id)
+        a.sync.sync()
+        b.sync.sync()
+        assertEquals(listOf(1 to "Uno"), b.clients())
+        a.receipts.saveDraft(a.receipts.get(redo)!!.copy(client = ClientInfo("Dos corregido")))
+        a.receipts.issue(redo, a.seller.current().toSnapshot())
+        a.sync.sync()
+        b.sync.sync()
+        assertEquals(listOf(1 to "Uno", 2 to "Dos corregido"), b.clients())
+        assertEquals(listOf("Uno", "Dos corregido"), google.main.column(3))
+    }
+
+    @Test fun `antes de emitir trae los numeros usados en otro telefono`() = runBlocking {
+        val a = Phone("Tienda")
+        val b = Phone("Tienda")
+        a.sync.connect("token")
+        b.sync.connect("token")
+        a.issue("En A")
+        a.sync.sync()
+        b.sync.refreshNumbers()
+        assertEquals(2, b.issue("En B").number)
+
+        google.close()
+        b.sync.refreshNumbers()
+        assertEquals("Sin internet se emite igual", 3, b.issue("Sin conexión").number)
+    }
+
+    @Test fun `el mismo numero emitido sin conexion se avisa y se resuelve rehaciendo uno`() = runBlocking {
+        val a = Phone("Tienda")
+        val b = Phone("Tienda")
+        a.sync.connect("token")
+        b.sync.connect("token")
+        a.issue("En A")
+        b.issue("En B")
+        a.sync.sync()
+        b.sync.sync()
+        a.sync.sync()
+        assertEquals(listOf(1 to "En A"), a.clients())
+        assertEquals(listOf(1 to "En B"), b.clients())
+        assertTrue(a.status().problem!!.contains("0001"))
+        assertTrue(b.status().problem!!.contains("Borrar y rehacer"))
+
+        val redo = b.receipts.deleteAndRedo(b.receipts.getByNumber(1)!!.id)
+        b.sync.refreshNumbers()
+        assertEquals(2, b.receipts.issue(redo, b.seller.current().toSnapshot()).number)
+        b.sync.sync()
+        a.sync.sync()
+        val expected = listOf(1 to "En A", 2 to "En B")
+        assertEquals(expected, a.clients())
+        assertEquals(expected, b.clients())
+        assertNull(a.status().problem)
+        assertNull(b.status().problem)
+    }
+
+    @Test fun `dos telefonos que envian a la vez no se pisan`() = runBlocking {
+        val a = Phone("Tienda")
+        val b = Phone("Tienda")
+        a.issue("Uno")
+        a.sync.connect("token")
+        b.sync.connect("token")
+        b.issue("Dos")
+        a.receipts.void(a.receipts.getByNumber(1)!!.id)
+        google.afterRead = {
+            google.afterRead = {}
+            runBlocking { b.sync.sync() }
         }
-        assertEquals(6, other.receipts.nextNumber())
-        assertEquals(2, other.catalog.products.first().size)
-        other.sync.push()
-        assertEquals("Recuperar otra vez no duplica", 0, other.sync.restoreAndConnect(server.url, KEY))
+        a.sync.sync()
+        a.sync.sync()
+        b.sync.sync()
+        assertEquals(a.receipts.issued().map { it.copy(id = 0) }, b.receipts.issued().map { it.copy(id = 0) })
+        assertEquals(listOf("Uno", "Dos"), google.main.column(3))
+        assertEquals("Anulado", google.main.column(2).first())
+    }
 
-        // El teléfono anterior ya no puede pisar los números del nuevo.
+    @Test fun `la vista crece y repone lo que el usuario borre`() = runBlocking {
+        val phone = Phone("Tienda")
+        repeat(205) { phone.issue("Cliente $it") }
+        phone.sync.connect("token")
+        assertEquals(205, google.main.column(0).size)
+        google.books.values.first().remove(1001)
+        phone.sync.sync()
+        assertEquals(205, google.main.column(0).size)
+        // Si borra el archivo completo, se crea otro con todo.
+        google.books.clear()
+        phone.sync.sync()
+        assertEquals(205, google.main.column(0).size)
+    }
+
+    @Test fun `explica los problemas y distingue los pasajeros`() = runBlocking {
+        val phone = Phone("Tienda")
         phone.issue()
-        expectError("otro teléfono", retryable = false) { phone.sync.push() }
-        assertNotNull(phone.sync.status.first().config.lastError)
-        assertEquals(1, phone.sync.status.first().pending)
-    }
+        phone.sync.connect("token")
+        phone.token = "vencido"
+        phone.sync.sync()
+        assertEquals("Renueva solo el permiso vencido", "token", phone.token)
 
-    @Test fun `no mezcla comprobantes distintos con el mismo numero`() = runBlocking {
-        phone.issue()
-        phone.sync.connect(server.url, KEY)
-        phone.sync.push()
-        val other = Phone()
-        Thread.sleep(5)
-        other.issue("Otra persona")
-        try {
-            other.sync.restoreAndConnect(server.url, KEY)
-            fail("Debió rechazarlo")
-        } catch (e: IllegalStateException) {
-            assertTrue(e.message!!.contains("N.º 0001"))
-        }
-        assertEquals("Otra persona", other.receipts.getByNumber(1)!!.client.name)
-        assertFalse(other.sync.status.first().config.isConnected)
-    }
+        google.override = 503 to ""
+        expectError("reintentará", retryable = true) { phone.sync.sync() }
+        google.override = 403 to """{"error":{"status":"PERMISSION_DENIED","details":[{"reason":"SERVICE_DISABLED"}]}}"""
+        expectError("Google Sheets API") { phone.sync.sync() }
+        assertTrue(phone.status().problem!!.contains("Google Sheets API"))
+        google.override = null
+        phone.sync.sync()
+        assertNull(phone.status().problem)
 
-    @Test fun `un cambio hecho durante el envio sigue pendiente`() = runBlocking {
-        val receipt = phone.issue(status = PaymentStatus.PENDING)
-        phone.sync.connect(server.url, KEY)
-        var changed = false
-        server.onSave = {
-            if (!changed) {
-                changed = true
-                runBlocking { phone.receipts.markAsPaid(receipt.id) }
-            }
-        }
-        phone.sync.push()
-        assertEquals(2, server.requests.count { it.getString("accion") == "guardar" })
-        assertTrue(server.rows.getValue(1).contains("PAID"))
-    }
-
-    @Test fun `explica los problemas de conexion`() = runBlocking {
-        expectError("clave") { phone.sync.connect(server.url, "OTRA") }
-        server.override = "302 Found\r\nLocation: https://accounts.google.com/signin"
-        expectError("Cualquier persona") { phone.sync.connect(server.url, KEY) }
-        server.override = "200 OK"
-        expectError("Cualquier persona") { phone.sync.connect(server.url, KEY) }
-        server.override = "302 Found\r\nLocation: https://ejemplo.com/"
-        expectError("Cualquier persona") { phone.sync.connect(server.url, KEY) }
-        server.override = "503 Service Unavailable"
-        expectError("reintentará", retryable = true) { phone.sync.connect(server.url, KEY) }
-        server.override = null
-
-        phone.issue()
-        phone.sync.connect(server.url, KEY)
-        server.close()
-        expectError("reintentará", retryable = true) { phone.sync.push() }
-        assertEquals(1, phone.sync.status.first().pending)
-        assertNull("Un corte de internet no es una alarma", phone.sync.status.first().config.lastError)
-    }
-
-    @Test fun `valida la direccion pegada`() {
-        assertNull(SheetClient.endpointError("https://script.google.com/macros/s/AKfy-c_b1/exec"))
-        assertNull(SheetClient.endpointError("https://script.google.com/a/macros/veltri.cl/s/AKfy-c_b1/exec"))
-        assertTrue(SheetClient.endpointError("https://script.google.com/macros/s/AKfy/dev")!!.contains("/exec"))
-        assertTrue(SheetClient.endpointError("https://docs.google.com/spreadsheets/d/1/edit")!!.contains("hoja"))
-        assertNotNull(SheetClient.endpointError("http://script.google.com/macros/s/AKfy/exec"))
-        assertNotNull(SheetClient.endpointError("https://script.google.com.malo.cl/macros/s/AKfy/exec"))
+        google.close()
+        expectError("Sin conexión", retryable = true) { phone.sync.sync() }
+        assertNull("Un corte de internet no es una alarma", phone.status().problem)
     }
 
     private suspend fun expectError(text: String, retryable: Boolean = false, block: suspend () -> Unit) {
@@ -214,13 +294,9 @@ class SyncRepositoryTest {
         fail("Se esperaba un error con «$text»")
     }
 
-    /** Deja los pedidos reales para probar con ellos el código de la hoja (google-sheets.test.js). */
-    private fun savePayload(name: String) = File("build/sync-samples/$name.json").run {
+    /** Deja los pedidos enviados para compararlos con la documentación oficial de las API. */
+    private fun savePayloads() = File("build/sync-samples/google.json").run {
         parentFile?.mkdirs()
-        writeText(JSONArray(server.requests.toList()).toString(2))
-    }
-
-    private companion object {
-        const val KEY = "ABCDE-FGHJK"
+        writeText(JSONArray(google.requests.map { (path, body) -> JSONObject().put("path", path).put("body", body) }).toString(2))
     }
 }

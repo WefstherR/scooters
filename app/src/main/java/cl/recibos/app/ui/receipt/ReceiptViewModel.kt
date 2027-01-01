@@ -8,6 +8,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import cl.recibos.app.data.repository.ReceiptRepository
 import cl.recibos.app.data.repository.SellerRepository
+import cl.recibos.app.data.sync.SyncRepository
 import cl.recibos.app.domain.model.Receipt
 import cl.recibos.app.domain.model.SellerProfile
 import cl.recibos.app.export.ExportFormat
@@ -51,6 +52,7 @@ class ReceiptViewModel(
     private val seller: SellerRepository,
     private val exporter: ReceiptExporter,
     private val appContext: Context,
+    private val sync: SyncRepository,
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(ReceiptUiState())
@@ -81,6 +83,7 @@ class ReceiptViewModel(
 
     /** Emite el borrador después de la confirmación manual del vendedor. */
     fun issue() = runBusy {
+        sync.refreshNumbers()
         val profile = seller.current()
         val issued = receipts.issue(receiptId, profile.toSnapshot())
         seller.rememberPaymentMethod(issued.primaryMethod)

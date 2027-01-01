@@ -1,6 +1,5 @@
 package cl.recibos.app.data.sync
 
-import cl.recibos.app.data.local.toLocalDateTime
 import cl.recibos.app.domain.model.Branding
 import cl.recibos.app.domain.model.ClientInfo
 import cl.recibos.app.domain.model.PaymentMethod
@@ -9,41 +8,14 @@ import cl.recibos.app.domain.model.PaymentStatus
 import cl.recibos.app.domain.model.Receipt
 import cl.recibos.app.domain.model.ReceiptAccent
 import cl.recibos.app.domain.model.ReceiptItem
+import cl.recibos.app.domain.model.SellerProfile
 import cl.recibos.app.domain.model.SellerSnapshot
 import org.json.JSONArray
 import org.json.JSONObject
 import java.time.LocalDateTime
-import java.time.format.DateTimeFormatter
 
-/** Convierte comprobantes para Google Sheets: una fila legible y un respaldo completo. */
+/** Copia completa de comprobantes y datos del vendedor, para llevarlos a otro teléfono. */
 object ReceiptJson {
-    private val minute: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm")
-
-    /** Fila visible de la hoja «Comprobantes». */
-    fun row(receipt: Receipt): JSONObject {
-        fun paid(method: PaymentMethod) = receipt.resolvedPayments.filter { it.method == method }.sumOf { it.amount }
-        val totals = receipt.totals
-        return JSONObject()
-            .put("numero", receipt.number)
-            .put("fecha", receipt.dateTime.format(minute))
-            .put("estado", receipt.status.label)
-            .put("cliente", receipt.client.name)
-            .put("rut", receipt.client.rut)
-            .put("telefono", receipt.client.phone)
-            .put("correo", receipt.client.email)
-            .put("productos", receipt.items.joinToString("; ") { if (it.quantity == 1) it.name else "${it.quantity} × ${it.name}" })
-            .put("sku", receipt.items.map { it.sku }.filter { it.isNotBlank() }.joinToString("; "))
-            .put("unidades", receipt.items.sumOf { it.quantity })
-            .put("subtotal", totals.subtotal)
-            .put("descuento", totals.discount)
-            .put("total", totals.total)
-            .put("formaPago", receipt.paymentSummary)
-            .put("efectivo", paid(PaymentMethod.CASH))
-            .put("transferencia", paid(PaymentMethod.TRANSFER))
-            .put("link", paid(PaymentMethod.PAYMENT_LINK))
-            .put("operacion", receipt.payments.map { it.reference }.filter { it.isNotBlank() }.joinToString("; "))
-            .put("actualizado", receipt.updatedAt.toLocalDateTime().format(minute))
-    }
 
     /** Copia completa, salvo el logo (es una imagen guardada en el teléfono). */
     fun backup(receipt: Receipt): JSONObject = JSONObject()
@@ -111,11 +83,8 @@ object ReceiptJson {
                 phone = seller.getString("phone"),
                 email = seller.getString("email"),
                 thanksMessage = seller.getString("thanks"),
-                accent = runCatching { ReceiptAccent.valueOf(seller.getString("accent")) }.getOrDefault(ReceiptAccent.GRAPHITE),
-                branding = Branding(
-                    seller.getString("brandName"), seller.getString("brandTagline"),
-                    seller.getString("brandWebsite"), seller.getString("brandCta"),
-                ),
+                accent = accent(seller),
+                branding = branding(seller),
             ),
             createdAt = json.getLong("createdAt"),
             updatedAt = json.getLong("updatedAt"),
@@ -123,6 +92,32 @@ object ReceiptJson {
             statusChangedAt = json.optLong("statusChangedAt").takeIf { it > 0 },
         )
     }
+
+    /** Datos del vendedor, sin el logo. */
+    fun seller(profile: SellerProfile): JSONObject = with(profile) {
+        JSONObject().put("v", 1).put("name", name).put("phone", phone).put("email", email).put("thanks", thanksMessage)
+            .put("showLogo", showLogo).put("accent", accent.name).put("showBranding", showBranding)
+            .put("brandName", branding.name).put("brandTagline", branding.tagline)
+            .put("brandWebsite", branding.website).put("brandCta", branding.callToAction)
+    }
+
+    fun restoreSeller(json: JSONObject): SellerProfile = SellerProfile(
+        name = json.getString("name"),
+        phone = json.getString("phone"),
+        email = json.getString("email"),
+        thanksMessage = json.getString("thanks"),
+        showLogo = json.getBoolean("showLogo"),
+        accent = accent(json),
+        showBranding = json.getBoolean("showBranding"),
+        branding = branding(json),
+    )
+
+    private fun accent(json: JSONObject) =
+        runCatching { ReceiptAccent.valueOf(json.getString("accent")) }.getOrDefault(ReceiptAccent.GRAPHITE)
+
+    private fun branding(json: JSONObject) = Branding(
+        json.getString("brandName"), json.getString("brandTagline"), json.getString("brandWebsite"), json.getString("brandCta"),
+    )
 
     private fun JSONArray.objects(): List<JSONObject> = (0 until length()).map(::getJSONObject)
 }

@@ -45,6 +45,8 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.material3.rememberDateRangePickerState
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -83,7 +85,7 @@ fun HomeScreen(
     onOpenReceipt: (Receipt) -> Unit,
     onOpenSettings: () -> Unit,
     onOpenCatalog: () -> Unit = {},
-    onOpenData: () -> Unit = {},
+    onOpenSync: () -> Unit = {},
 ) {
     val vm: HomeViewModel = viewModel(
         factory = viewModelFactory { initializer { HomeViewModel(container.receipts, container.seller, container.sync) } },
@@ -97,6 +99,14 @@ fun HomeScreen(
             TopAppBar(
                 title = { Text("Recibos") },
                 actions = {
+                    IconButton(onClick = onOpenSync) {
+                        BadgedBox(badge = { if (state.sync.isConnected && state.sync.hasPending) Badge() }) {
+                            Icon(
+                                painterResource(if (state.sync.isConnected) R.drawable.ic_cloud_done else R.drawable.ic_cloud_upload),
+                                contentDescription = "Sincronizar con Google",
+                            )
+                        }
+                    }
                     IconButton(onClick = onOpenCatalog) {
                         Icon(Icons.AutoMirrored.Filled.List, contentDescription = "Productos y clientes")
                     }
@@ -126,8 +136,8 @@ fun HomeScreen(
                 if (!state.sellerConfigured) {
                     item(key = "setup") { SetupBanner(onOpenSettings) }
                 }
-                state.syncError?.let { error ->
-                    item(key = "sync") { SyncBanner(error, onOpenData) }
+                state.sync.problem?.let { problem ->
+                    item(key = "sync") { SyncBanner(problem, onOpenSync) }
                 }
                 item(key = "summary") { SummaryCard(state.summary, state.filter.date) }
                 item(key = "search") {
@@ -193,7 +203,7 @@ private fun SetupBanner(onOpenSettings: () -> Unit) {
 private fun SyncBanner(error: String, onOpen: () -> Unit) {
     Card(onClick = onOpen, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)) {
         Column(Modifier.padding(16.dp)) {
-            Text("La copia en Google Sheets está detenida", style = MaterialTheme.typography.titleSmall)
+            Text("Sincronización con Google", style = MaterialTheme.typography.titleSmall)
             Text(error, style = MaterialTheme.typography.bodySmall)
         }
     }

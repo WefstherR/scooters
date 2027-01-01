@@ -33,6 +33,8 @@ class MigrationTest {
 
     @Test fun `version 3 conserva comprobantes y llena los guardados`() = checkMigration(from = 3)
 
+    @Test fun `version 4 conserva comprobantes`() = checkMigration(from = 4)
+
     private fun checkMigration(from: Int) = runBlocking {
         val file = context.getDatabasePath("migration-test-$from.db").apply { parentFile?.mkdirs(); delete() }
         OldDatabase.create(file, from)
@@ -51,8 +53,8 @@ class MigrationTest {
             assertEquals("", receipt.items.single().sku)
             assertEquals(Branding(), receipt.seller.branding)
             assertEquals(listOf(PaymentPart(PaymentMethod.TRANSFER, 215_000, "OP-1")), receipt.payments)
-            assertEquals(listOf("Scooter" to 215_000L), db.catalogDao().products().map { it.name to it.unitPrice })
-            assertEquals(listOf("Ana"), db.catalogDao().clients().map { it.name })
+            if (from < 4) assertEquals(listOf("Scooter" to 215_000L), db.catalogDao().products().map { it.name to it.unitPrice })
+            if (from < 4) assertEquals(listOf("Ana"), db.catalogDao().clients().map { it.name })
         } finally {
             db.close()
         }

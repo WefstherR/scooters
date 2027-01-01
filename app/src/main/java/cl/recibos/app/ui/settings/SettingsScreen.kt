@@ -171,12 +171,12 @@ fun SettingsScreen(container: AppContainer, onBack: () -> Unit, onOpenData: () -
 
                 BrandingSection(state, vm, container.exporter)
 
-                SectionCard("Copia y traslado") {
+                SectionCard("Traslado y numeración") {
                     Text(
-                        "Copia automática en Google Sheets, traer datos de la app anterior y numeración.",
+                        "Trae los comprobantes de la app anterior o elige desde qué número continuar.",
                         style = MaterialTheme.typography.bodyMedium,
                     )
-                    OutlinedButton(onClick = onOpenData) { Text("Configurar") }
+                    OutlinedButton(onClick = onOpenData) { Text("Abrir") }
                 }
 
                 SectionCard("Apariencia del comprobante") {

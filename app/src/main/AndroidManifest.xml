@@ -2,7 +2,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <!--
-      Internet se usa solo para la copia opcional en la hoja de Google del usuario; emitir y
+      Internet se usa solo para la sincronización opcional con la cuenta de Google del usuario; emitir y
       compartir funciona sin conexión. Descargas usa MediaStore (Android 10+) y el logo, el
       selector de fotos del sistema: ninguno necesita permisos.
     -->

@@ -3,6 +3,7 @@ package cl.recibos.app.data.repository
 import androidx.room.withTransaction
 import cl.recibos.app.data.local.AppDatabase
 import cl.recibos.app.data.local.CounterEntity
+import cl.recibos.app.data.local.SyncDeletedEntity
 import cl.recibos.app.data.local.itemEntities
 import cl.recibos.app.data.local.paymentEntities
 import cl.recibos.app.data.local.toDomain
@@ -17,6 +18,11 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import java.time.LocalDate
 import java.time.LocalDateTime
+
+/** Estado de un comprobante en otro teléfono; sin [receipt] significa que fue borrado. */
+data class RemoteReceipt(val number: Int, val issuedAt: Long, val receipt: Receipt?)
+
+data class RemoteMerge(val added: Int, val changed: Boolean, val conflicts: List<Int>)
 
 class ReceiptRepository(
     private val db: AppDatabase,
@@ -45,6 +51,8 @@ class ReceiptRepository(
     fun observeById(id: Long): Flow<Receipt?> = dao.observeById(id).map { it?.toDomain() }
 
     suspend fun get(id: Long): Receipt? = dao.getById(id)?.toDomain()
+
+    suspend fun issued(): List<Receipt> = dao.getAll().map { it.toDomain() }.filter { !it.isDraft }
 
     suspend fun getByNumber(number: Int): Receipt? = dao.getByNumber(number)?.toDomain()
 
@@ -112,7 +120,6 @@ class ReceiptRepository(
         dao.deletePayments(issued.id)
         dao.insertPayments(issued.paymentEntities(issued.id))
         catalog.remember(issued)
-        syncDao.markPending(number)
         issued
     }
 
@@ -148,7 +155,7 @@ class ReceiptRepository(
         check(!receipt.isDraft) { "Un borrador se edita directamente." }
         val number = checkNotNull(receipt.number)
         dao.deleteReceipt(id)
-        syncDao.markPending(number)
+        syncDao.markDeleted(SyncDeletedEntity(number, receipt.emittedAt))
         saveDraft(
             Receipt(
                 dateTime = receipt.dateTime,
@@ -192,7 +199,6 @@ class ReceiptRepository(
             guard(receipt)
             val now = clock()
             dao.updateReceipt(receipt.copy(status = status, statusChangedAt = now, updatedAt = now).toEntity())
-            syncDao.markPending(checkNotNull(receipt.number))
         }
     }
 
@@ -210,13 +216,54 @@ class ReceiptRepository(
             existing == null
         }
         missing.sortedBy { it.updatedAt }.forEach { receipt ->
-            val id = dao.insertReceipt(receipt.copy(id = 0).toEntity())
-            dao.insertItems(receipt.itemEntities(id))
-            dao.insertPayments(receipt.paymentEntities(id))
-            catalog.remember(receipt)
-            syncDao.markPending(checkNotNull(receipt.number))
+            insertIssued(receipt)
         }
         missing.size
+    }
+
+    /**
+     * Aplica el estado que tienen los comprobantes en los otros teléfonos. Gana el cambio más reciente.
+     * Si dos teléfonos emitieron el mismo número, conserva el propio y lo informa como conflicto.
+     */
+    suspend fun applyRemote(remote: List<RemoteReceipt>): RemoteMerge = db.withTransaction {
+        val deletedHere = syncDao.deleted().map { it.number to it.issuedAt }.toSet()
+        var added = 0
+        var changed = false
+        val conflicts = mutableListOf<Int>()
+        // Primero los borrados: liberan números que otro comprobante puede estar ocupando.
+        remote.sortedWith(compareBy({ it.receipt != null }, { it.receipt?.updatedAt })).forEach { item ->
+            val local = dao.getByNumber(item.number)?.toDomain()
+            val isSame = local != null && local.emittedAt == item.issuedAt
+            val incoming = item.receipt
+            when {
+                incoming == null -> if (isSame) {
+                    dao.deleteReceipt(local!!.id)
+                    changed = true
+                }
+                (item.number to item.issuedAt) in deletedHere -> Unit
+                local == null -> {
+                    insertIssued(incoming)
+                    added++
+                    changed = true
+                }
+                !isSame -> conflicts += item.number
+                incoming.updatedAt > local.updatedAt -> {
+                    // Lo único que cambia tras emitir es el estado; el logo existe solo en cada teléfono.
+                    dao.updateReceipt(
+                        local.copy(status = incoming.status, statusChangedAt = incoming.statusChangedAt, updatedAt = incoming.updatedAt).toEntity(),
+                    )
+                    changed = true
+                }
+            }
+        }
+        RemoteMerge(added, changed, conflicts)
+    }
+
+    private suspend fun insertIssued(receipt: Receipt) {
+        val id = dao.insertReceipt(receipt.copy(id = 0).toEntity())
+        dao.insertItems(receipt.itemEntities(id))
+        dao.insertPayments(receipt.paymentEntities(id))
+        catalog.remember(receipt)
     }
 
     /** Hace que el próximo comprobante use al menos el número siguiente a [last]. Nunca retrocede. */

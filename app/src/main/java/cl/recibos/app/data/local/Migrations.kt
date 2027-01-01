@@ -75,5 +75,16 @@ object Migrations {
         }
     }
 
-    val ALL = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
+    /** v4 → v5: la sincronización con la cuenta de Google solo necesita recordar los borrados. */
+    val MIGRATION_4_5 = object : Migration(4, 5) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL("DROP TABLE IF EXISTS `sync_pending`")
+            db.execSQL(
+                "CREATE TABLE IF NOT EXISTS `sync_deleted` (`number` INTEGER NOT NULL, `issued_at` INTEGER NOT NULL, " +
+                    "PRIMARY KEY(`number`, `issued_at`))",
+            )
+        }
+    }
+
+    val ALL = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
 }

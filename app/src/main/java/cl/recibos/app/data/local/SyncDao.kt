@@ -1,38 +1,30 @@
 package cl.recibos.app.data.local
 
+import androidx.room.ColumnInfo
 import androidx.room.Dao
 import androidx.room.Entity
-import androidx.room.PrimaryKey
+import androidx.room.Insert
+import androidx.room.OnConflictStrategy
 import androidx.room.Query
-import kotlinx.coroutines.flow.Flow
 
 /**
- * Comprobantes con cambios que aún no llegan a Google Sheets. [revision] crece con cada cambio:
- * si un comprobante cambia mientras se envía, sigue pendiente.
+ * Comprobantes borrados en este teléfono cuyo borrado aún no llega a Google. Se identifican por
+ * número y momento de emisión, porque el número puede volver a usarse al rehacerlo.
  */
-@Entity(tableName = "sync_pending")
-data class SyncPendingEntity(
-    @PrimaryKey val number: Int,
-    val revision: Long,
+@Entity(tableName = "sync_deleted", primaryKeys = ["number", "issued_at"])
+data class SyncDeletedEntity(
+    val number: Int,
+    @ColumnInfo(name = "issued_at") val issuedAt: Long,
 )
 
 @Dao
 interface SyncDao {
-    @Query(
-        "INSERT OR REPLACE INTO sync_pending (number, revision) " +
-            "VALUES (:number, COALESCE((SELECT MAX(revision) FROM sync_pending), 0) + 1)",
-    )
-    suspend fun markPending(number: Int)
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun markDeleted(deleted: SyncDeletedEntity)
 
-    @Query("INSERT OR IGNORE INTO sync_pending (number, revision) SELECT number, 0 FROM receipts WHERE number IS NOT NULL")
-    suspend fun markAllPending()
+    @Query("SELECT * FROM sync_deleted")
+    suspend fun deleted(): List<SyncDeletedEntity>
 
-    @Query("SELECT * FROM sync_pending ORDER BY number LIMIT :limit")
-    suspend fun pending(limit: Int): List<SyncPendingEntity>
-
-    @Query("DELETE FROM sync_pending WHERE number = :number AND revision = :revision")
-    suspend fun clear(number: Int, revision: Long)
-
-    @Query("SELECT COUNT(*) FROM sync_pending")
-    fun observeCount(): Flow<Int>
+    @Query("DELETE FROM sync_deleted WHERE number = :number AND issued_at = :issuedAt")
+    suspend fun clearDeleted(number: Int, issuedAt: Long)
 }

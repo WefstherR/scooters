@@ -17,8 +17,6 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
       - name: Pruebas unitarias
         run: ./gradlew testDebugUnitTest
-      - name: Probar el código de la hoja de Google
-        run: node --test app/src/test/sheets/google-sheets.test.js
       - name: Compilar APK
         run: ./gradlew assembleDebug
       - name: Publicar APK

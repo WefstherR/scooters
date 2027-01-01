@@ -96,6 +96,9 @@ data class Receipt(
     val issuedAt: Long? = null,
     val statusChangedAt: Long? = null,
 ) {
+    /** Momento de emisión. Junto con el número identifica al comprobante en todos los teléfonos. */
+    val emittedAt: Long get() = issuedAt ?: createdAt
+
     val totals: ReceiptTotals get() = ReceiptCalculator.compute(items, discount)
 
     val isSplitPayment: Boolean get() = payments.size > 1

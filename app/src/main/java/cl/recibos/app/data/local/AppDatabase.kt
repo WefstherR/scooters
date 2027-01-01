@@ -8,9 +8,9 @@ import androidx.room.RoomDatabase
 @Database(
     entities = [
         ReceiptEntity::class, ReceiptItemEntity::class, ReceiptPaymentEntity::class, CounterEntity::class,
-        SavedProductEntity::class, SavedClientEntity::class, SyncPendingEntity::class,
+        SavedProductEntity::class, SavedClientEntity::class, SyncDeletedEntity::class,
     ],
-    version = 4,
+    version = 5,
     exportSchema = true,
 )
 abstract class AppDatabase : RoomDatabase() {

@@ -8,6 +8,7 @@ import cl.recibos.app.data.repository.ReceiptFilter
 import cl.recibos.app.data.repository.ReceiptRepository
 import cl.recibos.app.data.repository.SellerRepository
 import cl.recibos.app.data.sync.SyncRepository
+import cl.recibos.app.data.sync.SyncStatus
 import cl.recibos.app.domain.model.PaymentMethod
 import cl.recibos.app.domain.model.PaymentStatus
 import cl.recibos.app.domain.model.Receipt
@@ -54,7 +55,7 @@ data class HomeUiState(
     val issued: List<Receipt> = emptyList(),
     val summary: HomeSummary = HomeSummary(),
     val sellerConfigured: Boolean = true,
-    val syncError: String? = null,
+    val sync: SyncStatus = SyncStatus(),
 ) {
     val hasFilters: Boolean get() = filter.query.isNotBlank() || filter.date != DateFilter.All || filter.method != null
     val isEmpty: Boolean get() = drafts.isEmpty() && issued.isEmpty()
@@ -81,7 +82,7 @@ class HomeViewModel(
             issued = list.filter { !it.isDraft },
             summary = HomeSummary.of(list, applied.method),
             sellerConfigured = profile.isConfigured,
-            syncError = syncStatus.config.lastError?.takeIf { syncStatus.config.isConnected },
+            sync = syncStatus,
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), HomeUiState())
 

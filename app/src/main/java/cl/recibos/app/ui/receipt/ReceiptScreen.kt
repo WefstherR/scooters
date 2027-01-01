@@ -93,7 +93,7 @@ fun ReceiptScreen(
         key = "receipt-$receiptId",
         factory = viewModelFactory {
             initializer {
-                ReceiptViewModel(receiptId, container.receipts, container.seller, container.exporter, container.appContext)
+                ReceiptViewModel(receiptId, container.receipts, container.seller, container.exporter, container.appContext, container.sync)
             }
         },
     )

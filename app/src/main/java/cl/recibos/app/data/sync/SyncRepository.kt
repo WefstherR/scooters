@@ -2,120 +2,151 @@ package cl.recibos.app.data.sync
 
 import cl.recibos.app.data.local.AppDatabase
 import cl.recibos.app.data.repository.ReceiptRepository
+import cl.recibos.app.data.repository.RemoteReceipt
+import cl.recibos.app.data.repository.SellerRepository
+import cl.recibos.app.domain.util.ReceiptNumber
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import org.json.JSONArray
+import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
 
-data class SyncStatus(val config: SyncConfig = SyncConfig(), val pending: Int = 0)
-
-sealed interface ConnectResult {
-    data object Connected : ConnectResult
-
-    /** La hoja tiene comprobantes de otra instalación: se pueden recuperar en este teléfono. */
-    data class HasBackup(val count: Int) : ConnectResult
-}
-
-/** Copia automática de los comprobantes emitidos hacia la hoja de Google del usuario. */
+/**
+ * Mantiene iguales los comprobantes de todos los teléfonos conectados a la misma cuenta de Google.
+ * Cada sincronización trae lo nuevo de la hoja, lo combina (gana el cambio más reciente) y envía lo propio.
+ */
 class SyncRepository(
     db: AppDatabase,
     private val settings: SyncSettings,
     private val receipts: ReceiptRepository,
+    private val seller: SellerRepository,
+    private val tokens: GoogleTokens,
+    private val scope: CoroutineScope,
     private val schedule: () -> Unit,
-    private val clientFor: (String) -> SheetClient = ::SheetClient,
+    private val hosts: GoogleHosts = GoogleHosts(),
     private val clock: () -> Long = System::currentTimeMillis,
 ) {
     private val dao = db.syncDao()
-    private val pushing = Mutex()
+    private val syncing = Mutex()
 
-    val status: Flow<SyncStatus> = combine(settings.config, dao.observeCount(), ::SyncStatus)
+    val status: Flow<SyncStatus> = settings.status
 
-    suspend fun config(): SyncConfig = settings.current()
-
-    /** Comprueba la hoja y la conecta. Si tiene un respaldo ajeno, no toca nada y lo informa. */
-    suspend fun connect(endpoint: String, key: String): ConnectResult {
-        val state = request(endpoint, key, "estado")
-        val count = state.optInt("comprobantes")
-        if (count > 0 && !state.optBoolean("vinculada")) return ConnectResult.HasBackup(count)
-        link(endpoint, key, state.optString("hoja"))
-        return ConnectResult.Connected
-    }
-
-    /** Trae los comprobantes de la hoja a este teléfono y la conecta. Devuelve cuántos recuperó. */
-    suspend fun restoreAndConnect(endpoint: String, key: String): Int {
-        val sheetUrl = request(endpoint, key, "estado").optString("hoja")
-        val backups = mutableListOf<JSONObject>()
-        do {
-            val page = request(endpoint, key, "leer") { put("desde", backups.size) }
-            val texts = page.getJSONArray("respaldos")
-            for (i in 0 until texts.length()) backups += JSONObject(texts.getString(i))
-        } while (texts.length() > 0 && backups.size < page.getInt("total"))
-        val restored = receipts.import(backups.map(ReceiptJson::restore))
-        link(endpoint, key, sheetUrl)
-        return restored
-    }
-
-    private suspend fun link(endpoint: String, key: String, sheetUrl: String) {
-        request(endpoint, key, "vincular")
-        settings.connect(endpoint, key, sheetUrl)
-        dao.markAllPending()
-        schedule()
+    /** Conecta la cuenta que entregó [token] y sincroniza. Devuelve cuántos comprobantes llegaron de Google. */
+    suspend fun connect(token: String): Int {
+        val account = try {
+            SheetBook(GoogleApi(token, hosts)).accountEmail()
+        } catch (_: ExpiredTokenException) {
+            throw SyncException("Google rechazó el permiso. Intenta conectar otra vez.")
+        }
+        settings.connect(account)
+        return sync()
     }
 
     suspend fun disconnect() = settings.disconnect()
 
-    fun syncNow() = schedule()
-
-    /** Al abrir la app: reintenta lo que haya quedado pendiente. */
-    suspend fun resume() {
-        if (dao.pending(1).isNotEmpty()) onReceiptsChanged()
-    }
-
-    /** Programa el envío si hay una hoja conectada. */
-    suspend fun onReceiptsChanged() {
+    /** Programa una sincronización en segundo plano, si hay una cuenta conectada. */
+    suspend fun request() {
         if (settings.current().isConnected) schedule()
     }
 
-    /** Envía todo lo pendiente en tandas. Repetir un envío es inofensivo: cada número ocupa una sola fila. */
-    suspend fun push() = pushing.withLock {
-        val config = settings.current()
-        if (!config.isConnected) return@withLock
+    suspend fun onReceiptsChanged() {
+        settings.countChange()
+        request()
+    }
+
+    /**
+     * Antes de emitir: trae los números usados en otros teléfonos. Espera poco y nunca falla, para
+     * que emitir siga funcionando sin internet.
+     */
+    suspend fun refreshNumbers() {
+        if (!settings.current().isConnected) return
+        val attempt = scope.async { runCatching { sync() } }
+        withTimeoutOrNull(NUMBERS_TIMEOUT) { attempt.await() }
+    }
+
+    /** Sincroniza ahora. Devuelve cuántos comprobantes nuevos llegaron. */
+    suspend fun sync(): Int = syncing.withLock {
+        val account = settings.current().account
+        if (account.isEmpty()) return@withLock 0
         try {
-            while (true) {
-                val batch = dao.pending(BATCH)
-                if (batch.isEmpty()) break
-                val save = JSONArray()
-                val delete = JSONArray()
-                batch.forEach { pending ->
-                    val receipt = receipts.getByNumber(pending.number)
-                    if (receipt == null) {
-                        delete.put(pending.number)
-                    } else {
-                        save.put(
-                            JSONObject().put("fila", ReceiptJson.row(receipt))
-                                .put("respaldo", ReceiptJson.backup(receipt).toString()),
-                        )
-                    }
+            val token = tokens.token(account)
+            try {
+                run(token)
+            } catch (_: ExpiredTokenException) {
+                tokens.invalidate(token)
+                try {
+                    run(tokens.token(account))
+                } catch (_: ExpiredTokenException) {
+                    throw SyncException("Google pide que vuelvas a entrar con tu cuenta.")
                 }
-                request(config.endpoint, config.key, "guardar") { put("guardar", save).put("borrar", delete) }
-                batch.forEach { dao.clear(it.number, it.revision) }
             }
-            settings.recordSuccess(clock())
         } catch (e: SyncException) {
-            // Un corte de internet se reintenta solo: no hace falta alarmar.
-            if (!e.retryable) settings.recordError(e.message.orEmpty())
+            if (!e.retryable) settings.recordProblem(e.message.orEmpty())
             throw e
         }
     }
 
-    private suspend fun request(endpoint: String, key: String, action: String, extra: JSONObject.() -> Unit = {}): JSONObject =
-        clientFor(endpoint).call(
-            JSONObject().put("clave", key).put("instalacion", settings.current().installId).put("accion", action).apply(extra),
+    private suspend fun run(token: String): Int {
+        val changes = settings.changes()
+        val book = SheetBook(GoogleApi(token, hosts))
+        val id = book.findOrCreate()
+        val main = book.prepare(id)
+        val log = book.readLog(id)
+
+        val remote = latest(log.filter { it.kind == LogEntry.RECEIPT && it.number > 0 })
+        val merged = receipts.applyRemote(
+            remote.values.mapNotNull { entry ->
+                val receipt = if (entry.deleted) null else runCatching { ReceiptJson.restore(JSONObject(entry.json)) }.getOrNull() ?: return@mapNotNull null
+                RemoteReceipt(entry.number, entry.issuedAt, receipt)
+            },
         )
 
+        val deleted = dao.deleted()
+        val local = receipts.issued()
+        val entries = deleted.filter { remote[it.number to it.issuedAt]?.deleted != true }
+            .map { LogEntry(LogEntry.RECEIPT, it.number, it.issuedAt, clock(), deleted = true) } +
+            local.filter { receipt ->
+                val known = remote[receipt.number to receipt.emittedAt]
+                known == null || (!known.deleted && receipt.updatedAt > known.updatedAt)
+            }.map { LogEntry(LogEntry.RECEIPT, it.number!!, it.emittedAt, it.updatedAt, json = ReceiptJson.backup(it).toString()) } +
+            sellerEntries(log)
+
+        // Se escribe aunque no haya novedades propias si llegaron ajenas: así la vista siempre queda completa.
+        if (entries.isNotEmpty() || merged.changed || main.isNew) book.write(id, entries, local, main.rows)
+        deleted.forEach { dao.clearDeleted(it.number, it.issuedAt) }
+        entries.lastOrNull { it.kind == LogEntry.SELLER }?.let { settings.recordSeller(it.json) }
+        settings.recordSuccess(SheetBook.url(id), clock(), changes, merged.conflicts.takeIf { it.isNotEmpty() }?.let(::explainConflicts))
+        return merged.added
+    }
+
+    /** Estado final de cada comprobante. Un borrado es definitivo, aunque otro teléfono lo cambie después. */
+    private fun latest(entries: List<LogEntry>): Map<Pair<Int, Long>, LogEntry> =
+        entries.groupBy { it.number to it.issuedAt }
+            .mapValues { (_, versions) -> versions.firstOrNull { it.deleted } ?: versions.maxBy { it.updatedAt } }
+
+    /** Un teléfono recién instalado toma los datos del vendedor de la hoja; los demás envían sus cambios. */
+    private suspend fun sellerEntries(log: List<LogEntry>): List<LogEntry> {
+        val profile = seller.current()
+        val saved = log.lastOrNull { it.kind == LogEntry.SELLER }?.json
+        if (!profile.isConfigured) {
+            val restored = saved?.let { runCatching { ReceiptJson.restoreSeller(JSONObject(it)) }.getOrNull() } ?: return emptyList()
+            seller.save(restored.copy(logoPath = profile.logoPath))
+            settings.recordSeller(ReceiptJson.seller(seller.current()).toString())
+            return emptyList()
+        }
+        val json = ReceiptJson.seller(profile).toString()
+        return if (json == settings.sentSeller() || json == saved) emptyList() else listOf(LogEntry(LogEntry.SELLER, updatedAt = clock(), json = json))
+    }
+
+    private fun explainConflicts(numbers: List<Int>): String {
+        val list = numbers.sorted().joinToString { ReceiptNumber.format(it) }
+        return "Dos teléfonos emitieron sin conexión con el mismo número ($list). En uno solo de ellos, abre ese " +
+            "comprobante, usa «Borrar y rehacer», sincroniza y vuelve a emitirlo: tomará un número libre."
+    }
+
     private companion object {
-        const val BATCH = 40
+        const val NUMBERS_TIMEOUT = 6_000L
     }
 }
