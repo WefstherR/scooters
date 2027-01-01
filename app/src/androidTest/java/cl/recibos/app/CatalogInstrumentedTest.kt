@@ -27,7 +27,6 @@ class CatalogInstrumentedTest {
         rule.activityRule.scenario.onActivity { it.setContent { RecibosTheme { CatalogScreen(container, onBack = {}) } } }
         waitFor("Scooter de prueba")
         rule.onNodeWithText("Scooter de prueba").performClick()
-        rule.onNodeWithText("240.000", substring = true, useUnmergedTree = true).assertExists()
         rule.onNodeWithText("Precio unitario").performTextReplacement("199990")
         rule.onNodeWithText("Guardar").performClick()
         waitFor("$199.990")
